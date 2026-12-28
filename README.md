@@ -1,6 +1,6 @@
-# InfraRSI v0.2
+# InfraRSI v0.3
 
-在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。目前实现单机内循环，项目路线和后续外循环见 [design.md](design.md)。
+在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。单机实验支持恢复和离线复核，可提取跨任务经验。见 [当前框架与验收矩阵](docs/framework.md) 和 [长期设计](design.md)。
 
 ## 本地运行
 
@@ -8,14 +8,26 @@
 
 ```sh
 python3 -m infrarsi probe examples/cpu.json
+python3 -m infrarsi plan examples/cpu.json
 python3 -m infrarsi baseline examples/cpu.json
 python3 -m infrarsi optimize examples/cpu.json --out runs/example
+python3 -m infrarsi verify runs/example/cpu
+python3 -m infrarsi learn runs/example --out runs/experience.json
 python3 -m unittest discover -s tests -v
 ```
 
 指定的输出目录下每个目标使用独立子目录。已有目标目录拒绝覆盖。省略 `--out` 时使用时间戳。若通过验收，可用 `runs/example/cpu/launch.sh` 在本机 30000 端口复现所选版本。脚本依赖本次记录的源码路径、解释器、模型和补丁文件。
 
 CPU 示例使用双词模型、真实 HTTP 流式请求和确定性规则。先搜索输出刷新间隔，再按函数耗时和输入重复率选择纯函数，添加有界缓存。该规则仅面向示例里的无副作用函数。它用于验证闭环和重建流程，性能值不能外推到 GPU 或 NPU。单元测试中的本地 HTTP 模拟器另外验证模型返回 JSON 编辑指令的通路。
+
+## 实验控制
+
+1. `plan` 离线检查任务、参数空间与试验预算，不启动模型。用 `probe --static` 核对源码，去掉 `--static` 再检查目标解释器、硬件和已注册平台。plan 的 budgeted_code_rounds 按每轮三次启动估算，实际还受时间和失败次数影响。
+2. `optimize` 默认独立启动原版两次（`aa_repeats` 最少为 2），在每个速率验证开发与留出输出，开发数据兼作原始基线。原版输出不一致时停止，先查看 `calibration.json` 与对应控制试验。波动范围只作诊断。Agent 不接收留出流量或分数。纯 `baseline` 保留快速开发集评测行为。
+3. 可通过任务级 `"checks": {"kernel": "checks/compare.py", "scheduler": "checks/policy.py"}` 指定自己的独立测试脚本。路径相对任务文件，用目标解释器启动，当前目录为候选包的父目录。非零退出或超时会拒绝该提案，日志在 `proposal-N/check.log`。未指定脚本时仍有服务级精确输出检查，不能据此断言算子数值等价。
+4. 中断后使用同一命令和输出路径并追加 `--resume`。例如 `python3 -m infrarsi optimize examples/cpu.json --out runs/example --resume`。仅适用于 v0.3 新建的受信任目录。会核对任务、运行时、源码内容、检查脚本、经验快照和本地模型文件元数据。权重只检查文件名、大小和修改时间，外部模型 ID 需要自行固定 revision。已登记决策和测量复用，未完成尝试保留且扣费，墙钟期限不会延长。已完成任务只读回既有判定。不要在旧目录中替换模型或放宽验收标准。
+5. `verify` 接收单一目标目录，按逐请求记录复算分数与留出判定，核对 SQLite、补丁与报告，不重跑引擎。它依赖可信的原始记录，无法从统计摘要重新验证生成文本。实验进程非零退出时要区分运行失败与没有合格版本，两者分别检查 status.json 和 report.json。
+6. `learn` 汇总已完成试验的动作、作用范围、局部变化与整体结论。在新任务中显式指定相对任务文件的 `experience_file` 即可提供历史提示。相同目标与可比架构之间允许跨平台借鉴方向。禁止直接沿用历史补丁、参数和留出样本。只通过整体验收的动作序列获得 validated_sequence 标记。
 
 ## SGLang、vLLM 与昇腾
 
@@ -87,7 +99,7 @@ python3 -m infrarsi.relay gpu-lab /experiments/run/vllm-cuda/proposal-0
 3. `rates` 默认 [0]，按固定 concurrency 闭环压测。正数列表按固定到达率回放，分母为计划发送窗口。派发延迟超过 max_lag_ms 的样本组无效。短测结果描述所测窗口，持续容量还需要长时间队列稳定性验证。可用 class_slo 按类别覆盖默认 slo，各类都需通过。
 4. `objective` 为 goodput_rps 或单一负载下的 p99_ttft_ms。后者内部取负值排名，原始报告保留毫秒。无达标配置时以最差类别达标率继续探索。max_trials 包括诊断、命中检查和终验，device_hours 按卡数折算本次搜索的墙钟截止时间。任务在阶段边界检查预算。
 5. `optimize` 只将开发集改善的版本作为下一轮的父版本。可交替积累参数和源码改动，最终在全新副本上重建。纯调参候选可独立晋升，通过时只导出参数。
-6. 在新副本重放完整补丁，用留出集交错复测候选与最佳调参版本。默认 3 对，每对相对改善均需超过 min_gain（默认 0.03），或每对都从未达标变为达标。此规则是保守筛选，未估计统计置信区间。两边都不合格时 chosen 为空。
+6. 在新副本重放完整补丁，用留出集交错复测候选与最佳调参版本。默认 3 对，每对相对改善均需超过 min_gain（默认 0.03），或每对都从未达标变为达标。没有开发集优胜候选时，只按 holdout_pairs 次数验证回退版本。此规则是保守筛选，未估计统计置信区间。没有可用版本时 chosen 为空。
 
 **执行边界**　编程模型会收到限定源码和开发阶段的证据，使用获准处理这些内容的模型地址。源码副本隔离文件修改，候选 Python 代码仍会以运行用户的权限执行。真机运行应使用独立实验容器和最小权限环境。参考输出保存在任务目录，原始引擎仓库由调用者维护。
 

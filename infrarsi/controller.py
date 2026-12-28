@@ -5,19 +5,12 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-import sqlite3
-import statistics
 import subprocess
 import tempfile
 import time
 
-from . import agent, benchmark, runner, traces
-
-
-def write(path, data):
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
-    temp.replace(path)
+from . import agent, benchmark, runner, traces, evaluation, experience, journal
+from .journal import digest, write
 
 
 class Loop:
@@ -28,7 +21,7 @@ class Loop:
         self.objective = task.get("objective", "goodput_rps")
         self.rates = task.get("rates", [0])
         self.count = 0
-        self.db = None
+        self.seen = set()
         self.history = []
         self.changed_sites = set()
         self.budget = task.get("budget_per_target", {})
@@ -72,6 +65,9 @@ class Loop:
             raise ValueError("Invalid budget")
         if self.task.get("min_gain", .03) < 0:
             raise ValueError("Invalid min_gain")
+        self.plan = evaluation.plan(self, optimize)
+        self.memory = experience.snapshot(self.task)
+        return self.plan
 
     def capture_reference(self, base, optimize):
         """Freeze greedy outputs from the original configuration before any search."""
@@ -80,6 +76,8 @@ class Loop:
         if not missing:
             return
         directory = self.out / "reference"
+        if directory.exists():
+            directory.rename(self.out / f"aborted-reference-{time.time_ns()}")
         directory.mkdir()
         with runner.serve(self.target, base, self.target.base, directory, self.deadline) as port:
             if self.task.get("reference_mode") == "concurrent":
@@ -128,14 +126,21 @@ class Loop:
             if not all(row.get("correct") for row in observed["rows"]):
                 raise ValueError("Concurrent warmup failed")
 
-    def trial(self, root, params, label, split="dev", profile=False):
-        if self.count >= self.max_trials or time.monotonic() >= self.deadline:
-            raise TimeoutError("Experiment budget exhausted")
+    def trial(self, root, params, label, split="dev", profile=False, rate=None):
         self.count += 1
-        directory = self.out / f"{self.count:03d}-{label}"
+        variant = self.variants[root]
+        physical, cached = self.log.reserve([label, params, split, profile, variant, rate], self.max_trials)
+        if cached:
+            if "score" in cached:
+                cached["score"] = tuple(cached["score"])
+            return cached
+        directory = self.out / f"{physical:03d}-{label}"
         directory.mkdir()
         start = time.monotonic()
-        result = {"trial": self.count, "label": label, "params": params, "split": split}
+        result = {"trial": physical, "label": label, "params": params, "split": split,
+                  "variant": digest([params, variant])}
+        if profile:
+            result["profile_rate"] = self.rates[0] if rate is None else rate
         try:
             if profile and not self.target.cpu and self.target.options.get("native_profile", True):
                 output = directory / "traces"
@@ -143,7 +148,7 @@ class Loop:
                                   traces=output) as port:
                     self.warmup(port, directory)
                     with runner.capture(self.target, port, output, self.deadline):
-                        measured = benchmark.measure(port, self.task, split, self.rates[0], self.deadline)
+                        measured = benchmark.measure(port, self.task, split, result["profile_rate"], self.deadline)
                         write(directory / "diagnostic.json", measured)
                 if not all(r.get("correct") for r in measured["rows"]):
                     raise ValueError("Invalid diagnostic output")
@@ -161,7 +166,7 @@ class Loop:
                     runner.instrument(instrumented, self.target)
                     with runner.serve(self.target, instrumented, params, directory,
                                       self.deadline, events) as port:
-                        measured = benchmark.measure(port, self.task, split, self.rates[0], self.deadline)
+                        measured = benchmark.measure(port, self.task, split, result["profile_rate"], self.deadline)
                         write(directory / "diagnostic.json", measured)
                 if not all(r.get("correct") for r in measured["rows"]):
                     raise ValueError("Invalid diagnostic output")
@@ -176,27 +181,38 @@ class Loop:
                         observed = benchmark.measure(port, self.task, split, rate, self.deadline)
                         write(directory / f"requests-{index}.json", observed)
                         reports.append(benchmark.summarize(observed, self.task))
+                    if label == "control":
+                        # Check reproducibility before proposing anything. The agent never
+                        # receives holdout samples or per-request control observations.
+                        for rate in self.rates:
+                            control = benchmark.measure(port, self.task, "holdout", rate, self.deadline)
+                            if not all(r.get("correct") for r in control["rows"]):
+                                raise ValueError("Original engine failed holdout reproducibility")
                 result["reports"] = reports
                 result["score"] = benchmark.score(reports, self.objective)
         except (ValueError, RuntimeError, OSError, SyntaxError) as exc:
             result["error"] = str(exc)
-        finally:
-            result["device_seconds"] = (time.monotonic() - start) * max(len(self.target.devices), 1)
-            write(directory / "result.json", result)
-            with self.db:
-                self.db.execute("INSERT INTO trials VALUES (?, ?)", (self.count, json.dumps(result)))
-            print(f"{directory.name} {result.get('error', result.get('score', 'profile'))}", flush=True)
+        result["device_seconds"] = (time.monotonic() - start) * max(len(self.target.devices), 1)
+        write(directory / "result.json", result)
+        self.log.commit(result)
+        print(f"{directory.name} {result.get('error', result.get('score', 'profile'))}", flush=True)
         return result
 
     def tune(self, base, optimize):
         winner = None
-        limit = self.budget.get("config_trials", 8)
-        if optimize:
-            limit = min(limit, self.max_trials - self.reserved - 3)
-        for params in self.target.configurations():
-            if self.count >= min(limit, self.max_trials):
+        for i, params in enumerate(self.target.configurations()):
+            if i >= self.plan["configurations"]:
                 break
-            trial = self.trial(base, params, "config")
+            self.seen.add(digest([params, self.variants[base]]))
+            if i == 0 and optimize:
+                controls = [self.trial(base, params, "control") for _ in range(self.plan["controls"])]
+                self.calibration = evaluation.calibration(controls, self.objective)
+                write(self.out / "calibration.json", self.calibration)
+                if not self.calibration["valid"]:
+                    raise RuntimeError("Unreliable original engine. See calibration.json and control trials")
+                trial = sorted(controls, key=lambda c: c["score"])[len(controls) // 2]
+            else:
+                trial = self.trial(base, params, "config")
             self.history.append(trial)
             if "score" in trial and (not winner or trial["score"] > winner["score"]):
                 winner = trial
@@ -211,12 +227,17 @@ class Loop:
         for index in range(settings.get("rounds", 2)):
             if self.count + 3 + self.reserved > self.max_trials:
                 break
-            profile = self.trial(parent, best["params"], "observe", profile=True)
+            windows = sorted(best["reports"], key=lambda r: r["rate"])
+            rate = next((r["rate"] for r in windows if not r["passed"]), windows[-1]["rate"])
+            profile = self.trial(parent, best["params"], "observe", profile=True, rate=rate)
             if profile.get("error"):
                 self.history.append(profile)
                 last_failure = profile["error"]
                 break
             evidence = {"engine": self.target.engine, "backend": self.target.backend,
+                        "control": self.calibration, "prior_experiments": self.hints,
+                        "diagnosis": evaluation.diagnosis(best, profile, self.task),
+                        "profile_rate": rate,
                         "load": {"rates": self.rates, "concurrency": self.task.get("concurrency", 8),
                                  "repeat": self.task.get("repeat", 1),
                                  "warmup_rounds": self.task.get("warmup_rounds", 0)},
@@ -234,7 +255,7 @@ class Loop:
                                       "prompt_chars": len(item["prompt"]), "tokens": item["tokens"]}
                                      for item in self.task["dev"][:32]]}
             directory = self.out / f"proposal-{index}"
-            directory.mkdir()
+            directory.mkdir(exist_ok=True)
             write(directory / "evidence.json", evidence)
             proposal = None
             try:
@@ -242,7 +263,17 @@ class Loop:
                 if remaining <= 0:
                     raise TimeoutError("Experiment budget exhausted")
                 bounded = dict(settings, timeout_s=min(remaining, settings.get("timeout_s", 240)))
-                proposal = agent.propose(bounded, parent, evidence, directory)
+                key = f"proposal-{index}"
+                saved = self.log.get(key)
+                if saved is None:
+                    try:
+                        saved = {"proposal": agent.propose(bounded, parent, evidence, directory)}
+                    except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
+                        saved = {"error": str(exc)}
+                    self.log.put(key, saved)
+                if "error" in saved:
+                    raise ValueError(saved["error"])
+                proposal = saved["proposal"]
                 write(directory / "proposal.json", proposal)
                 if proposal.get("stop") or proposal.get("action") == "stop":
                     last_failure = None
@@ -260,15 +291,35 @@ class Loop:
                                       settings["mode"] == "offline")
                     edits = {e["site"] for e in proposal["edits"]}
                     patch = agent.diff(base, child, self.changed_sites | edits)
+                    self.variants[child] = digest(patch)
                     (directory / "engine.patch").write_text(patch)
-                    check = self.trial(child, params, "hit-check", profile=True)
+                else:
+                    raise ValueError("Expected a single config, scheduler or kernel intervention")
+                variant = digest([params, self.variants[child]])
+                if variant in self.seen:
+                    raise ValueError("Duplicate parameter and patch combination")
+                self.seen.add(variant)
+                if edits:
+                    script = self.task.get("checks", {}).get(action)
+                    if script:
+                        check_key = f"check-{index}"
+                        validated = self.log.get(check_key)
+                        if validated is None:
+                            try:
+                                runner.check_candidate(self.target, child, script, directory, self.deadline)
+                                validated = {"passed": True}
+                            except (ValueError, OSError) as exc:
+                                validated = {"passed": False, "error": str(exc)}
+                            self.log.put(check_key, validated)
+                        write(directory / "check.json", validated)
+                        if not validated["passed"]:
+                            raise ValueError(validated["error"])
+                    check = self.trial(child, params, "hit-check", profile=True, rate=rate)
                     if check.get("error") or not edits.issubset(agent.eligible(
                             {**check, "engine": self.target.engine})[action]):
                         raise ValueError(check.get("error") or "Edited function not reached")
                     comparison = traces.compare(profile, check, edits)
                     write(directory / "comparison.json", comparison)
-                else:
-                    raise ValueError("Expected a single config, scheduler or kernel intervention")
                 trial = self.trial(child, params, "candidate")
                 last_failure = None
                 self.history.append({"proposal": proposal, "result": trial, "comparison": comparison})
@@ -286,6 +337,12 @@ class Loop:
     def verify(self, base, tuned, selected, best):
         patch = agent.diff(base, selected, self.changed_sites)
         (self.out / "candidate.patch").write_text(patch)
+        threshold = self.task.get("min_gain", .03)
+        if not patch and tuned["params"] == best["params"]:
+            # No challenger survived development. Check the fallback alone.
+            pairs = [{"reference": self.trial(base, tuned["params"], "reference", split="holdout")}
+                     for _ in range(self.holdout_pairs)]
+            return evaluation.verdict(pairs, False, threshold)
         clean = self.work / "clean"
         shutil.copytree(base, clean)
         if patch:
@@ -294,7 +351,7 @@ class Loop:
                            input=patch, text=True, check=True)
             if agent.diff(base, clean, self.changed_sites) != patch:
                 raise RuntimeError("Patch reconstruction mismatch")
-        deltas = []
+        self.variants[clean] = digest(patch)
         pairs = []
         for index in range(self.holdout_pairs):
             order = [("reference", base, tuned), ("challenger", clean, best)]
@@ -302,59 +359,61 @@ class Loop:
             for label, root, candidate in (order if index % 2 == 0 else reversed(order)):
                 pair[label] = self.trial(root, candidate["params"], label, split="holdout")
             pairs.append(pair)
-            left = pair["reference"].get("score")
-            right = pair["challenger"].get("score")
-            if not left or not right or not right[0]:
-                continue
-            if left[0]:
-                deltas.append((right[1] - left[1]) / max(abs(left[1]), 1e-9))
-        qualified = all(p["challenger"].get("score", [False])[0] for p in pairs)
-        reference_ok = all(p["reference"].get("score", [False])[0] for p in pairs)
-        newly_feasible = all(p["reference"].get("score") and
-                             not p["reference"]["score"][0] for p in pairs)
-        threshold = self.task.get("min_gain", .03)
-        robust = len(deltas) == len(pairs) and min(deltas) > threshold
-        changed = patch or tuned["params"] != best["params"]
-        accepted = bool(changed and qualified and (robust or newly_feasible))
-        return {"pairs": pairs, "gains": deltas, "min_gain": threshold, "accepted": accepted,
-                "median_gain": statistics.median(deltas) if deltas else None,
-                "chosen": "candidate" if accepted else ("tuned" if reference_ok else None)}
+        return evaluation.verdict(pairs, True, threshold)
 
-    def run(self, optimize):
+    def run(self, optimize, resume=False):
         self.validate(optimize)
-        self.out.mkdir(parents=True, exist_ok=False)
-        with runner.lease(self.target), tempfile.TemporaryDirectory(dir=self.out) as tmp:
+        if resume and not self.out.is_dir():
+            raise ValueError("Specify an existing experiment with --out")
+        self.out.mkdir(parents=True, exist_ok=resume)
+        with runner.lease(self.target, self.out), tempfile.TemporaryDirectory(dir=self.out) as tmp:
             self.work = Path(tmp)
             self.manifest = self.target.inspect()
-            write(self.out / "manifest.json", self.manifest)
-            base = self.work / "base"
-            runner.snapshot(self.target, base)
-            self.target.check_runtime([base] * len(self.target.packages))
-            self.db = sqlite3.connect(self.out / "history.sqlite")
-            self.db.execute("CREATE TABLE trials (id INTEGER PRIMARY KEY, result TEXT)")
-            try:
-                seconds = self.budget.get("device_hours", 24) * 3600
-                self.deadline = time.monotonic() + seconds / max(1, len(self.target.devices))
-                self.capture_reference(base, optimize)
+            fingerprint = journal.identity(self.target, self.manifest, self.task, optimize, self.memory)
+            seconds = self.budget.get("device_hours", 24) * 3600 / max(1, len(self.target.devices))
+            with journal.session(self.out, fingerprint, seconds, resume) as log:
+                self.log = log
+                self.deadline = time.monotonic() + log.deadline - time.time()
+                final = log.get("final")
+                if final:
+                    write(self.out / "report.json", final)
+                    return final
+                if not resume:
+                    write(self.out / "plan.json", self.plan)
+                    write(self.out / "manifest.json", self.manifest)
+                base = self.work / "base"
+                self.variants = {base: digest("")}
+                runner.snapshot(self.target, base)
+                self.target.check_runtime([base] * len(self.target.packages))
+                frozen = log.get("task")
+                if frozen:
+                    self.task = frozen
+                else:
+                    self.capture_reference(base, optimize)
+                    log.put("task", self.task)
                 write(self.out / "task.json", self.task)
+                scope = experience.scope(self.manifest, self.task)
+                self.hints = experience.retrieve(self.memory, scope)
                 tuned = self.tune(base, optimize)
-                summary = {"objective": self.objective, "baseline": self.history[0], "tuned": tuned}
+                summary = {"objective": self.objective, "baseline": self.history[0], "tuned": tuned,
+                           "identity": fingerprint, "plan": self.plan}
                 if optimize:
                     selected, best = self.search(base, tuned)
+                    summary["calibration"] = self.calibration
                     summary["best_dev"] = best
                     summary["verdict"] = self.verify(base, tuned, selected, best)
+                    summary["experience"] = experience.record(
+                        scope, self.history, summary["verdict"], best["trial"], fingerprint)
                     if summary["verdict"]["accepted"] and (self.out / "candidate.patch").stat().st_size:
                         shutil.copyfile(self.out / "candidate.patch", self.out / "accepted.patch")
-                summary["trials"] = self.count
-                write(self.out / "report.json", summary)
+                summary["trials"] = log.attempts
                 if (not optimize and tuned["score"][0]) or (optimize and summary["verdict"]["chosen"]):
                     chosen = best if optimize and summary["verdict"]["accepted"] else tuned
                     summary["selected_params"] = chosen["params"]
                     self.export(chosen["params"], (self.out / "accepted.patch").exists())
-                    write(self.out / "report.json", summary)
+                log.put("final", summary)
+                write(self.out / "report.json", summary)
                 return summary
-            finally:
-                self.db.close()
 
     def export(self, params, apply_patch):
         """Recreate the selected variant under a fresh directory for each launch."""

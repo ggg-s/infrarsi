@@ -43,6 +43,8 @@ overlapping; host time alone does not prove a device bottleneck. launch_site is
 an enclosing engine caller, not necessarily the kernel itself. caller_chain is
 the top-duration matched path, outermost to innermost. Graph replay may
 hide an implementation. Compare config, scheduler and kernel interventions.
+Use prior_experiments as hypotheses only, remeasure in this environment. A
+validated sequence does not prove that one individual edit caused a gain.
 Choose ONE safe, falsifiable experiment. Return only JSON:
 {"action":"config|scheduler|kernel|stop","hypothesis":"cite measured evidence and why this action",
 "prediction":"measurable effect","params":{},"edits":[{"site":"...","old":"...","new":"..."}]}.

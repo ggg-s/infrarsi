@@ -5,14 +5,16 @@ from pathlib import Path
 import sys
 import tempfile
 
-from . import agent, traces
+from . import agent, traces, experience, audit
 from .adapters import Target, read_task
 from .controller import Loop, write
 
 
 def main():
     parser = argparse.ArgumentParser(prog="infrarsi", description="Run local InfraRSI experiments")
-    parser.add_argument("action", choices=["probe", "baseline", "optimize", "analyze", "decide"])
+    parser.add_argument("action", choices=["probe", "plan", "baseline", "optimize", "analyze",
+                                            "decide", "learn", "verify"])
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("task")
     parser.add_argument("--target", action="append", help="Select a named target, repeatable")
     parser.add_argument("--static", action="store_true", help="Inspect sources only (probe)")
@@ -20,6 +22,22 @@ def main():
     parser.add_argument("--trace", type=Path, help="Chrome trace or rank directory for analyze")
     parser.add_argument("--agent", choices=["codex", "exchange", "offline", "openai"])
     args = parser.parse_args()
+    if args.action == "verify":
+        try:
+            print(json.dumps(audit.verify(Path(args.task).resolve()), indent=2))
+            return 0
+        except Exception as exc:
+            print(f"Verification failed: {exc}", file=sys.stderr)
+            return 1
+    if args.resume and (not args.out or args.action not in ("baseline", "optimize")):
+        parser.error("Use --resume with baseline or optimize and --out")
+    if args.action == "learn":
+        if not Path(args.task).is_dir() or not args.out or args.out.exists():
+            parser.error("Provide a run directory and a new --out experience.json")
+        data = experience.collect(Path(args.task))
+        write(args.out, data)
+        print(len(data["entries"]), "observations")
+        return 0
     if (args.action == "analyze") != bool(args.trace):
         parser.error("analyze requires --trace, which only applies to analyze")
     if args.action == "decide":
@@ -44,6 +62,8 @@ def main():
             target = Target(task, name)
             if args.action == "probe":
                 print(json.dumps(target.inspect(not args.static), indent=2))
+            elif args.action == "plan":
+                print(json.dumps(Loop(task, target, dest).validate(True), indent=2))
             elif args.action == "analyze":
                 dest.mkdir(parents=True)
                 analysis = traces.analyze(args.trace, target.packages, target.sites)
@@ -51,10 +71,12 @@ def main():
                 print(name, dest / "analysis.json", analysis["device_ms"], "device ms")
             else:
                 print(f"{name} → {dest}", flush=True)
-                result = Loop(task, target, dest).run(args.action == "optimize")
+                result = Loop(task, target, dest).run(args.action == "optimize", args.resume)
                 print("Selected configuration:", result.get("selected_params"))
                 if "verdict" in result:
                     print("Holdout:", result["verdict"]["chosen"])
+                if "selected_params" not in result:
+                    failures += 1
         except Exception as exc:
             failures += 1
             print(f"{name}: {type(exc).__name__}: {exc}", file=sys.stderr)

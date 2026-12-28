@@ -24,16 +24,36 @@ def snapshot(target, root):
             "__pycache__", "*.pyc", ".git", ".venv"))
 
 
+def check_candidate(target, root, check, directory, deadline):
+    """Only a task owner can configure the verifier. Agent output never becomes argv."""
+    script = (target.root / check).resolve()
+    timeout = min(target.options.get("check_timeout_s", 120), deadline - time.monotonic())
+    if timeout <= 0:
+        raise TimeoutError("No time remaining for candidate checks")
+    with (directory / "check.log").open("w") as output:
+        try:
+            proc = subprocess.run([target.python, "-B", str(script)], cwd=root,
+                                  env=target.env([root]), timeout=timeout,
+                                  stdout=output, stderr=subprocess.STDOUT)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("Candidate check timed out") from exc
+    if proc.returncode:
+        raise ValueError(f"Candidate check failed ({proc.returncode})")
+
+
 @contextmanager
-def lease(target):
+def lease(target, directory=None):
     with ExitStack() as stack:
-        for device in sorted(target.devices):
-            lock = Path(tempfile.gettempdir()) / f"infrarsi-{target.backend}-{device}.lock"
+        locks = [Path(tempfile.gettempdir()) / f"infrarsi-{target.backend}-{device}.lock"
+                 for device in sorted(target.devices)]
+        if directory:
+            locks.append(directory / ".controller.lock")
+        for lock in locks:
             handle = stack.enter_context(lock.open("a"))
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise RuntimeError(f"Device {device} already leased by InfraRSI") from exc
+                raise RuntimeError(f"Another experiment holds {lock}") from exc
         yield
 
 
@@ -170,7 +190,9 @@ def serve(target, root, params, directory, deadline, events=None, traces=None):
         launched = time.monotonic()
         proc = subprocess.Popen(command, cwd=root, env=env, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True)
+        marker = directory / "server.pid"
         try:
+            marker.write_text(str(proc.pid))
             while time.monotonic() < startup:
                 if proc.poll() is not None:
                     raise RuntimeError(f"Server exited ({proc.returncode}), see {directory}/server.log")
@@ -183,3 +205,4 @@ def serve(target, root, params, directory, deadline, events=None, traces=None):
             raise TimeoutError("Engine readiness timed out")
         finally:
             stop_process_group(proc)
+            marker.unlink(missing_ok=True)
