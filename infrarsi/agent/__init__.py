@@ -10,6 +10,10 @@ def propose(settings, root, evidence, directory=None):
     if mode == "offline":
         return offline(evidence, root)
     sites = eligible(evidence)
+    if "diagnostic_plan" in evidence:
+        sites = {action: list(dict.fromkeys(site for observation in evidence["observations"]
+                         for site in observation.get("eligible", {}).get(action, [])))
+                 for action in ("scheduler", "kernel")}
     context = {**evidence, "eligible": sites, "sources": {
         site: source_context(root, site, 6000) for group in sites.values() for site in group
     }}

@@ -17,7 +17,9 @@ def summarize(observation, task):
         errors = sum("error" in r for r in group)
         total_good += good
         total_errors += errors
-        classes[name] = {"count": len(group), "attainment": good / len(group),
+        misses = {key: sum(key in r and r[key] > limits[key] for r in group)
+                  for key in ("ttft_ms", "tpot_ms")}
+        classes[name] = {"limit_misses": misses, "count": len(group), "attainment": good / len(group),
                          "errors": errors,
                          "passed": good / len(group) >= limits["attainment"]
                          and errors / len(group) <= limits.get("error_rate_max", 0)}

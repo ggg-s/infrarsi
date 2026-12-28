@@ -12,7 +12,8 @@ the top-duration matched path, outermost to innermost. Graph replay may
 hide an implementation. Compare config, scheduler and kernel interventions.
 Use prior_experiments as hypotheses only, remeasure in this environment. A
 validated sequence does not prove that one individual edit caused a gain.
-Choose ONE safe, falsifiable experiment. Return only JSON:
+If diagnostic_plan is present, follow the adaptive protocol below. Otherwise
+choose ONE safe, falsifiable experiment. Return only JSON:
 {"action":"config|scheduler|kernel|stop","hypothesis":"cite measured evidence and why this action",
 "prediction":"measurable effect","params":{},"edits":[{"site":"...","old":"...","new":"..."}]}.
 For config choose only changed keys/values in search_space. For scheduler or kernel
@@ -21,6 +22,36 @@ text must occur once in that function body. Preserve indentation, signatures,
 numerics, synchronization, fairness, shapes, and fallback behavior. Do not change
 imports, IO, measurements, server protocols or hardcode workloads. Do not repeat
 failed trials. Return {"action":"stop","stop":"reason"} if no safe change.
+Adaptive protocol (only when diagnostic_plan is present):
+Return one JSON object. First identify the binding SLO/load and compare evidence
+for queueing, cache pressure, host scheduling, compute, communication and decode.
+Use model_cost, hardware and inspected_sources to interpret the measured parent.
+Check device_windows for gaps between recorded kernels. Corroborate gaps with
+runtime or scheduler evidence before attributing them to starvation.
+Static snippets give context only. A source edit requires a successful observation.
+If missing evidence might change the decision choose exactly one allowed pair:
+{"action":"probe","probe":"operators","rate":0,"hypothesis":"cite a specific measured symptom",
+"prediction":"what would distinguish the explanations and change the action"}.
+Use only diagnostic_plan.choices, no edits or params. Prefer the cheapest discriminating
+probe. Examine observations before requesting more. Probes consume trials. No need
+to probe if a config experiment is justified. If no experiment is warranted return
+{"action":"stop","stop":"evidence, expected upside and reason to stop"}.
+For a final intervention use this schema:
+{"action":"config|scheduler|kernel","bottleneck":"likely mechanism and uncertainty",
+"evidence":["parent","p1"],"hypothesis":"cite actual measurements and location",
+"prediction":"what should change and what would falsify it",
+"alternatives":"why prefer this to the other interventions","confidence":"low|medium|high",
+"expected_gain":[0.01,0.05],"basis":"quantitative assumptions and limitations",
+"params":{},"edits":[],"source_probe":"p1"}.
+Evidence IDs must include parent and only relevant successful observations.
+Config needs params only, omit source_probe. Code needs edits only and one cited
+source_probe whose eligible list contains ALL edits for that action. Apply the
+same edit rules above. Forecast relative improvement in the clean end-to-end
+objective (positive for faster, 0.03 means 3%). If SLO infeasible discuss attainment
+and conditional gain separately. Check A/A variation and min_gain. Use work shares
+to screen small opportunities. Do not equate device savings with objective gain.
+Avoid tiny isolated edits unless a credible SLO threshold effect or other measured
+amplification justifies them. Never infer bandwidth saturation from kernel names.
 """
 
 

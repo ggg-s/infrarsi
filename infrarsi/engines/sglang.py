@@ -1,4 +1,7 @@
 """SGLang SRT and optional Ascend extension."""
+gauges = {"sglang:num_running_reqs": "running", "sglang:num_queue_reqs": "waiting",
+          "sglang:token_usage": "token_usage", "sglang:cache_hit_rate": "cache_hit_rate"}
+metrics_options = {"enable-metrics": True}
 parameters = {"max-running-requests", "chunked-prefill-size", "max-prefill-tokens"}
 scheduler = "sglang/srt/managers/scheduler.py:Scheduler._get_new_batch_prefill_raw"
 backends = ("cuda", "ascend")
@@ -15,6 +18,7 @@ def launch(model, backend, count):
 
 
 def profile(directory, options):
+    detailed = options.get("probe") != "timeline"
     # SRT maps GPU to ProfilerActivity.NPU under its Ascend backend.
-    return [], {"output_dir": str(directory), "with_stack": True, "record_shapes": True,
+    return [], {"output_dir": str(directory), "with_stack": detailed, "record_shapes": detailed,
                 "activities": options.get("profile_activities", ["CPU", "GPU"])}

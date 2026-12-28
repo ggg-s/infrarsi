@@ -82,6 +82,9 @@ class Loop:
             summary.update(calibration=baseline.calibration, best_dev=best, verdict=verdict,
                            experience=experience.record(scope, history, verdict, best["trial"],
                                                         fingerprint))
+            summary["forecasts"] = [row["forecast"] for row in history if "forecast" in row]
+            if history[-1].get("stopped"):
+                summary["stop_reason"] = history[-1]["proposal"]["stop"]
             chosen = {"candidate": best, "tuned": tuned, None: None}[verdict["chosen"]]
             apply_patch = verdict["accepted"] and bool(selected.patch)
             if apply_patch:

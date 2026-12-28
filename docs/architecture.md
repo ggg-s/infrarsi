@@ -10,7 +10,7 @@ CLI → planning → controller
                      ├─ journal.session → 冻结任务、恢复与预算
                      ├─ execution.workload → 参考采集与预热
                      ├─ search.baseline → 原版对照与网格搜索
-                     ├─ search.optimizer → evidence → agent → candidates
+                     ├─ search.optimizer → diagnostics ⇄ agent → candidates
                      ├─ execution.holdout → 干净重建与留出对照
                      └─ experience / execution.export → 经验与启动脚本
 
@@ -29,6 +29,8 @@ CLI → planning → controller
 | 增加硬件环境配置 | [adapters.py](../infrarsi/adapters.py) 与 [preflight.py](../infrarsi/preflight.py) | 实验和导出脚本共享 device_env，目标解释器检查实际可见设备 |
 | 调整请求协议或发压 | [benchmark/client.py](../infrarsi/benchmark/client.py) | 保留逐请求记录。计分和离线复核共用 [metrics.py](../infrarsi/benchmark/metrics.py) |
 | 新增 trace 格式或关联规则 | [traces](../infrarsi/traces/) | chrome 负责读取，attribution 负责单文件事件关联，sources 负责源码匹配，summary 聚合和对比 |
+| 增加诊断能力 | [analysis](../infrarsi/analysis/) 和 [execution/profiling.py](../infrarsi/execution/profiling.py) | 声明允许的探针与适用后端，独立执行采集。引擎特有的指标和启动项放在各自适配器 |
+| 修改诊断流程 | [search/diagnostics.py](../infrarsi/search/diagnostics.py) | 按父版本保存每一步决策、预算和对应的观测。按来源选择命中检查，独立复核收益 |
 | 调整 Agent 能看到的证据 | [search/evidence.py](../infrarsi/search/evidence.py) 与 [agent/context.py](../infrarsi/agent/context.py) | 只允许开发流量摘要与可编辑范围。留出样本不得出现在请求中 |
 | 更换编程模型 | [agent](../infrarsi/agent/) | protocol 管理提案格式，providers 管理调用方式，搜索器只消费结构化提案 |
 | 增加调参策略或候选类型 | [search](../infrarsi/search/) 与 [patches.py](../infrarsi/patches.py) | baseline 选原版配置，optimizer 决定保留哪个父版本，candidates 落地并复查命中 |

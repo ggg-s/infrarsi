@@ -50,7 +50,15 @@ def diagnosis(parent, profile, task):
     limits = task["slo"]
     windows = []
     for report in parent["reports"]:
-        windows.append({"rate": report["rate"],
+        symptoms = []
+        for name, group in report["classes"].items():
+            limits_for_class = {**limits, **task.get("class_slo", {}).get(name, {})}
+            misses = group.get("limit_misses", {})
+            for key, phase in (("ttft_ms", "queue_or_prefill"), ("tpot_ms", "decode")):
+                if misses.get(key, 0):
+                    symptoms.append({"class": name, "signal": phase, "limit_ms": limits_for_class[key],
+                                     "misses": misses[key], "count": group["count"]})
+        windows.append({"rate": report["rate"], "symptoms": symptoms,
                         "failed_classes": [name for name, row in report["classes"].items()
                                            if not row["passed"]],
                         "ttft_p99_to_default_limit": report["p99_ttft_ms"] / limits["ttft_ms"],

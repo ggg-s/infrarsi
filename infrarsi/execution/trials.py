@@ -14,8 +14,8 @@ class TrialExecutor:
         self.log = log
         self.max_trials = max_trials
 
-    def run(self, variant: Variant, label, split="dev", profile=False, rate=None):
-        descriptor = [label, variant.params, split, profile, digest(variant.patch), rate]
+    def run(self, variant: Variant, label, split="dev", profile=False, rate=None, probe=None):
+        descriptor = [label, variant.params, split, profile, digest(variant.patch), rate, probe]
         physical, cached = self.log.reserve(descriptor, self.max_trials)
         if cached:
             if "score" in cached:
@@ -28,9 +28,10 @@ class TrialExecutor:
                   "split": split, "variant": variant.identity}
         try:
             if profile:
+                result["probe"] = probe
                 result["profile_rate"] = self.workload.rates[0] if rate is None else rate
                 result.update(measure_profile(self.target, variant, self.workload, directory,
-                                              split, result["profile_rate"]))
+                                              split, result["profile_rate"], probe))
             else:
                 self._measure(variant, directory, label, split, result)
         except (ValueError, RuntimeError, OSError, SyntaxError) as exc:

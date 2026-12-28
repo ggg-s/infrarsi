@@ -38,7 +38,11 @@ def verify(out):
             obs = read(path / f"requests-{index}.json")
             count = len(task[trial["split"]]) * task.get("repeat", 1)
             require(obs["rate"] == rate and len(obs["rows"]) == count, f"Unexpected load in {i}")
-            summaries.append(benchmark.summarize(obs, task))
+            summary = benchmark.summarize(obs, task)
+            if "diagnostics" not in report["plan"]:  # pre-0.4 reports
+                for group in summary["classes"].values():
+                    group.pop("limit_misses", None)
+            summaries.append(summary)
         require(summaries == trial["reports"], f"Measurement mismatch in {i}")
         try:
             score = list(benchmark.score(summaries, report["objective"]))

@@ -73,6 +73,14 @@ def main():
             else:
                 print(f"{name} → {dest}", flush=True)
                 result = Loop(task, target, dest).run(args.action == "optimize", args.resume)
+                for row in result.get("forecasts", []):
+                    low, high = row["expected_gain"]
+                    gain = row["observed_dev_gain"]
+                    actual = f"{gain:+.2%}" if gain is not None else "not comparable"
+                    print(f"Trial {row['candidate_trial']} {row['action']} expected "
+                          f"{low:+.2%} to {high:+.2%}, measured on dev {actual}")
+                if result.get("stop_reason"):
+                    print("Agent stopped:", result["stop_reason"])
                 print("Selected configuration:", result.get("selected_params"))
                 if "verdict" in result:
                     print("Holdout:", result["verdict"]["chosen"])

@@ -2,11 +2,13 @@
 from collections import defaultdict
 
 from .chrome import events
+from .windows import activity
 
 
 def join_file(path, sources, host, kernels, unmatched):
     frames = defaultdict(list)
     launches, operators, starts, ends = {}, {}, {}, {}
+    flow_ops = {}
     device, other = [], {}
     for e in events(path):
         phase = e.get("ph")
@@ -50,8 +52,14 @@ def join_file(path, sources, host, kernels, unmatched):
                 resolved = sources.resolve(str(stack))
                 if resolved:
                     frames[tid].append((ts, ts + dur, *resolved))
-            if ext and cat == "cpu_op":
-                operators[ext] = (tid, ts, name, str(a.get("Input Dims", ""))[:200])
+            dims = a.get("Input Dims", a.get("Input Shapes", a.get("Input Shape")))
+            if ext is not None and cat == "cpu_op":
+                operators[ext] = (tid, ts, name, str(dims if dims is not None else "")[:200])
+            if dims is not None and path.name.startswith("trace_view"):
+                key = (tid, ts)
+                op = (tid, ts, name, str(dims)[:200])
+                # Ambiguous host timestamps cannot identify a unique operator.
+                flow_ops[key] = op if flow_ops.get(key, op) == op else None
 
     # Device timestamps are asynchronous. Only query host intervals at a linked launch.
     queries = defaultdict(list)
@@ -62,6 +70,7 @@ def join_file(path, sources, host, kernels, unmatched):
             point, via = launches[corr], "correlation"
         elif ends.get(endpoint) in starts:
             point, via = starts[ends[endpoint]], "flow"
+            op = op or flow_ops.get(point)
         elif op:
             point, via = op[:2], "external_id"
         else:
@@ -85,3 +94,4 @@ def join_file(path, sources, host, kernels, unmatched):
                 row[2][op] += 1
             if active:
                 row[3][tuple(frame[2] for frame in active[-5:])] += dur
+    return activity(device)

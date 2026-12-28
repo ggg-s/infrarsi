@@ -2,6 +2,7 @@
 import math
 
 from . import benchmark
+from .analysis.probes import policy
 
 
 def plan(task, target, optimize):
@@ -72,12 +73,17 @@ def plan(task, target, optimize):
                       for k, values in target.search.items())
     # A/A observations double as the original configuration's development runs.
     extra = max(0, controls - 1) + precheck
-    minimum = extra + 1 + (3 if optimize else 0) + reserved
+    diagnostics = policy(task, target) if optimize else None
+    cap = diagnostics["max_probes"] if optimize else 0
+    cost = 2 + cap
+    intervention = 3 if cap else int(optimize)
+    minimum = extra + 1 + intervention + reserved
     if max_trials < minimum:
         raise ValueError(f"Need at least {minimum} trials including A/A and holdout")
     configs = min(limit, space, max_trials - minimum + 1)
+    code_rounds = (max_trials - extra - configs - reserved) // cost if cap else 0
     return {"target": target.name, "controls": controls, "holdout_precheck": precheck,
-            "grid_size": space,
+            "grid_size": space, "diagnostics": diagnostics,
             "configurations": configs, "requested_rounds": rounds, "reserved": reserved,
-            "budgeted_code_rounds": min(rounds, (max_trials - extra - configs - reserved) // 3),
+            "budgeted_code_rounds": min(rounds, code_rounds),
             "max_trials": max_trials, "device_hours": budget.get("device_hours", 24)}

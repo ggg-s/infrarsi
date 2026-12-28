@@ -8,7 +8,8 @@ def profile_rate(best):
 
 
 def build(task, target, manifest, best, profile, history, calibration, hints):
-    trace_fields = ("kernels", "device_ms", "mapped_device_fraction", "unmatched_frames", "semantics")
+    trace_fields = ("opportunities", "kernels", "device_windows", "device_ms",
+                     "mapped_device_fraction", "unmatched_frames", "semantics")
     return {
         "engine": target.engine,
         "backend": target.backend,

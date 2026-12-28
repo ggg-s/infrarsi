@@ -1,6 +1,6 @@
-# InfraRSI v0.3.1
+# InfraRSI v0.4.0
 
-[代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
+[主动诊断与收益预测](docs/diagnostics.md) · [代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
 
 在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。单机实验支持恢复和离线复核，可提取跨任务经验。
 
@@ -24,10 +24,10 @@ CPU 示例使用双词模型、真实 HTTP 流式请求和确定性规则。先�
 
 ## 实验控制
 
-1. `plan` 离线检查任务、参数空间与试验预算，不启动模型。用 `probe --static` 核对源码，去掉 `--static` 再检查目标解释器、硬件和已注册平台。plan 的 budgeted_code_rounds 按每轮三次启动估算，实际还受时间和失败次数影响。
+1. `plan` 离线检查任务、参数空间与试验预算，不启动模型。用 `probe --static` 核对源码，去掉 `--static` 再检查目标解释器、硬件和已注册平台。plan 的 budgeted_code_rounds 按每轮探针上限加两次启动保守估算，实际还受时间和失败次数影响。
 2. `optimize` 默认独立启动原版两次（`aa_repeats` 最少为 2），在每个速率验证开发与留出输出，开发数据兼作原始基线。并发参考模式另外预留一次独立启动，按终验顺序在预热后直接检查留出输出。原版输出不一致时停止，先查看 `calibration.json` 与对应控制试验。波动范围只作诊断。Agent 不接收留出流量或分数。纯 `baseline` 保留快速开发集评测行为。
 3. 可通过任务级 `"checks": {"kernel": "checks/compare.py", "scheduler": "checks/policy.py"}` 指定自己的独立测试脚本。路径相对任务文件，用目标解释器启动，当前目录为候选包的父目录。非零退出或超时会拒绝该提案，日志在 `proposal-N/check.log`。未指定脚本时仍有服务级精确输出检查，不能据此断言算子数值等价。
-4. 中断后使用同一命令和输出路径并追加 `--resume`。例如 `python3 -m infrarsi optimize examples/cpu.json --out runs/example --resume`。仅适用于 v0.3 新建的受信任目录。会核对任务、运行时、源码内容、检查脚本、经验快照和本地模型文件元数据。权重只检查文件名、大小和修改时间，外部模型 ID 需要自行固定 revision。已登记决策和测量复用，未完成尝试保留且扣费，墙钟期限不会延长。已完成任务只读回既有判定。不要在旧目录中替换模型或放宽验收标准。
+4. 中断后使用同一命令和输出路径并追加 `--resume`。例如 `python3 -m infrarsi optimize examples/cpu.json --out runs/example --resume`。仅适用于同版本新建的受信任目录。会核对任务、运行时、源码内容、检查脚本、经验快照和本地模型文件元数据。权重只检查文件名、大小和修改时间，外部模型 ID 需要自行固定 revision。已登记决策和测量复用，未完成尝试保留且扣费，墙钟期限不会延长。已完成任务只读回既有判定。不要在旧目录中替换模型或放宽验收标准。
 5. `verify` 接收单一目标目录，按逐请求记录复算分数与留出判定，核对 SQLite、补丁与报告，不重跑引擎。它依赖可信的原始记录，无法从统计摘要重新验证生成文本。实验进程非零退出时要区分运行失败与没有合格版本，两者分别检查 status.json 和 report.json。
 6. `learn` 汇总已完成试验的动作、作用范围、局部变化与整体结论。在新任务中显式指定相对任务文件的 `experience_file` 即可提供历史提示。相同目标与可比架构之间允许跨平台借鉴方向。禁止直接沿用历史补丁、参数和留出样本。只通过整体验收的动作序列获得 validated_sequence 标记。
 
@@ -60,9 +60,22 @@ python3 -m infrarsi optimize examples/engines.json --target vllm-ascend
 
 `probe --static` 检查源码符号并展示命令。普通 `probe` 还会在目标解释器检查模块位置、PyTorch、可见设备和 vLLM 平台类型。它不会加载模型。硬件验收需在目标节点运行 baseline 和 optimize。若引擎使用非标准插件覆盖类，请更新 sites，零命中会停止该提案。
 
+## 主动诊断
+
+[Qwen3.5-4B 示例](examples/qwen35-4b.json) 和[四种引擎目标](examples/engines.json) 默认启用 `"diagnostics": {"mode": "adaptive", "max_probes": 2}`。每轮先看模型结构、硬件、源码片段和无探针测量。Agent 可直接调参或停止，也可以逐次选择负载和探针，再决定改哪里。
+
+| 探针 | 观测内容 |
+| --- | --- |
+| runtime | 两套引擎各自的运行数、排队数和缓存指标 |
+| scheduler | 临时插桩取得函数调用、主机耗时和队列峰值 |
+| timeline | 设备热点占比和跨流事件空档，关闭栈和形状 |
+| operators | 采集栈和形状，将设备事件关联到引擎与插件源码 |
+
+查看每轮的 `proposal-N/diagnosis.json` 了解选择依据。用 `forecast.json` 比较端到端预测区间与开发集实测收益。设备耗时占比只能用于估算局部优化空间。详见[诊断协议与结果解释](docs/diagnostics.md)。
+
 ## 关联 trace 和引擎源码
 
-诊断进程预热后，通过 `POST /start_profile` 和 `POST /stop_profile` 包围开发集请求。vLLM 传递 `--profiler-config`，vLLM-Ascend 依赖已注册的设备插件。SGLang 通过请求体传递活动和输出目录，SRT 昇腾后端将 GPU 活动映射到 NPU。可用目标的 `profile_activities` 覆盖该列表。昇腾默认等待最多 180 秒供后台生成各卡的 `trace_view.json`，可调 `trace_wait_s`。原生采集失败会记录错误，计分进程不启用 profiler。
+timeline 和 operators 诊断进程预热后，通过 `POST /start_profile` 和 `POST /stop_profile` 包围开发集请求。vLLM 传递 `--profiler-config`，vLLM-Ascend 依赖已注册的设备插件。SGLang 通过请求体传递活动和输出目录，SRT 昇腾后端将 GPU 活动映射到 NPU。可用目标的 `profile_activities` 覆盖该列表。昇腾默认等待最多 180 秒供后台生成各卡的 `trace_view.json`，可调 `trace_wait_s`。原生采集失败会记录错误，计分进程不启用 profiler。
 
 也可离线分析单个 Chrome JSON、gzip 文件或含多 rank 文件的目录。先确保配置中的包与采集版本一致。离线分析不执行任何候选。
 
@@ -88,7 +101,9 @@ python3 -m infrarsi optimize examples/cpu.json --agent codex
 python3 -m infrarsi decide request.json --out response.json
 ```
 
-若已配置免交互的 SSH 登录，也可在工作站启动一次性转发，自动等候指定轮次的请求、调用本地 Codex 并写回候选。只连接可信的实验机，不把 Codex 凭据复制到工作节点。每轮启动一次，使用新的提案目录。可用 `--port`、`--control-path` 复用现有连接。
+补采后继续对 proposal-0/decision-1、decision-2 等子目录重复上述步骤，直到 Agent 给出最终决定。
+
+若已配置免交互的 SSH 登录，也可在工作站启动多步转发，自动等候指定轮次的请求、调用本地 Codex 并写回候选。只连接可信的实验机，不把 Codex 凭据复制到工作节点。每轮启动一次，使用新的提案目录。可用 `--port`、`--control-path` 复用现有连接。
 
 ```sh
 python3 -m infrarsi.relay gpu-lab /experiments/run/vllm-cuda/proposal-0

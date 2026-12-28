@@ -4,10 +4,11 @@ import shutil
 import tempfile
 
 from .. import benchmark, runner, traces
+from .metrics import sample_metrics
 from ..journal import write
 
 
-def measure_profile(target, variant, workload, directory, split, rate):
+def measure_profile(target, variant, workload, directory, split, rate, probe=None):
     deadline = workload.deadline
 
     def measure(port):
@@ -16,12 +17,23 @@ def measure_profile(target, variant, workload, directory, split, rate):
         if not all(row.get("correct") for row in result["rows"]):
             raise ValueError("Invalid diagnostic output")
 
-    if not target.cpu and target.options.get("native_profile", True):
+    if probe == "runtime":
+        params = {**variant.params, **target.adapter.metrics_options}
+        with runner.serve(target, variant.root, params, directory, deadline) as port:
+            workload.warmup(port, directory)
+            with sample_metrics(port, target.adapter.gauges) as gauges:
+                measure(port)
+        write(directory / "metrics.json", gauges)
+        if not gauges["samples"]:
+            raise ValueError("No supported /metrics gauges sampled")
+        return {"metrics": gauges, "profile": []}
+
+    if probe != "scheduler" and not target.cpu and target.options.get("native_profile", True):
         output = directory / "traces"
         with runner.serve(target, variant.root, variant.params, directory, deadline,
-                          traces=output) as port:
+                          traces=output, probe=probe) as port:
             workload.warmup(port, directory)
-            with runner.capture(target, port, output, deadline):
+            with runner.capture(target, port, output, deadline, probe):
                 measure(port)
         packages = {k: variant.root / k for k in target.packages}
         analysis = traces.analyze(output, packages, target.sites)
@@ -36,6 +48,9 @@ def measure_profile(target, variant, workload, directory, split, rate):
         shutil.copytree(variant.root, instrumented)
         runner.instrument(instrumented, target)
         with runner.serve(target, instrumented, variant.params, directory, deadline, events) as port:
+            workload.warmup(port, directory)
+            for file in events.glob("*.jsonl"):
+                file.unlink()
             measure(port)
     profile = runner.profile_summary(events)
     if not profile:

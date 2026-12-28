@@ -80,12 +80,12 @@ def stop_process_group(proc):
     proc.wait()
 
 
-def profile_options(target, directory):
-    return target.adapter.profile(directory, target.options)
+def profile_options(target, directory, probe=None):
+    return target.adapter.profile(directory, dict(target.options, probe=probe))
 
 
 @contextmanager
-def capture(target, port, directory, deadline):
+def capture(target, port, directory, deadline, probe=None):
     def post(route, body):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -102,7 +102,7 @@ def capture(target, port, directory, deadline):
         finally:
             conn.close()
 
-    post("start_profile", profile_options(target, directory)[1])
+    post("start_profile", profile_options(target, directory, probe)[1])
     try:
         yield
     finally:
@@ -122,7 +122,7 @@ def capture(target, port, directory, deadline):
 
 
 @contextmanager
-def serve(target, root, params, directory, deadline, events=None, traces=None):
+def serve(target, root, params, directory, deadline, events=None, traces=None, probe=None):
     env = target.env([root])
     if events:
         events.mkdir()
@@ -133,7 +133,7 @@ def serve(target, root, params, directory, deadline, events=None, traces=None):
     command = target.command(params, port)
     if traces:
         traces.mkdir()
-        command.extend(profile_options(target, traces)[0])
+        command.extend(profile_options(target, traces, probe)[0])
     (directory / "command.json").write_text(json.dumps(command))
     startup = min(deadline, time.monotonic() + target.options.get("startup_s", 900))
     with (directory / "server.log").open("w") as log:

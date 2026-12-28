@@ -66,6 +66,7 @@
     "attainment": 0.99
   },
   "objective": "goodput_rps",
+  "diagnostics": {"mode": "adaptive", "max_probes": 2},
   "agent": {
     "mode": "codex",
     "rounds": 1

@@ -1,6 +1,7 @@
 """Aggregate linked events and compare profiled variants."""
 from collections import Counter, defaultdict
 
+from ..analysis.opportunities import opportunities
 from .attribution import join_file
 from .sources import Sources
 
@@ -15,8 +16,10 @@ def analyze(path, packages, sites=()):
     host = defaultdict(lambda: [0, 0.0])
     kernels = defaultdict(lambda: [0, 0.0, Counter(), Counter()])
     unmatched = Counter()
-    for file in paths:
-        join_file(file, sources, host, kernels, unmatched)
+    windows = []
+    for index, file in enumerate(paths):
+        rows = join_file(file, sources, host, kernels, unmatched)
+        windows.extend(dict(row, file_index=index) for row in rows)
     jit = sources.triton({key[0] for key in kernels})
     total = sum(v[1] for v in kernels.values())
     mapped = 0
@@ -35,11 +38,17 @@ def analyze(path, packages, sites=()):
     selected = dict.fromkeys([*sites, *sched[:10], *ordered[:12]])
     rows = [{"site": s, "calls": host[s][0], "host_ms": round(host[s][1] / 1000, 5)}
             for s in selected if s in host]
-    return {"files": [p.name for p in paths], "profile": rows, "kernels": hot,
+    summary = {
+            "files": [p.name for p in paths], "profile": rows, "kernels": hot,
+            "device_windows": windows,
             "device_ms": round(total / 1000, 5),
             "mapped_device_fraction": round(mapped / total, 8) if total else None,
             "unmatched_frames": unmatched.most_common(6),
-            "semantics": "Inclusive host times; summed device durations across ranks, not wall time."}
+            "semantics": ("Host times are inclusive. Device durations sum across ranks. "
+                          "Gaps within first-to-last recorded device events can include "
+                          "untraced activity. They do not establish hardware idle time.")}
+    summary["opportunities"] = opportunities(summary)
+    return summary
 
 
 def compare(before, after, edited):

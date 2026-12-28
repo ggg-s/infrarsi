@@ -47,6 +47,7 @@
   "concurrency": 4,
   "slo": {"ttft_ms": 800, "tpot_ms": 50, "attainment": 0.99},
   "objective": "goodput_rps",
+  "diagnostics": {"mode": "adaptive", "max_probes": 2},
   "agent": {
     "mode": "codex",
     "rounds": 3

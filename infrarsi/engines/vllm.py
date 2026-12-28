@@ -1,6 +1,9 @@
 """vLLM OpenAI server and the vllm-ascend platform plugin."""
 import json
 
+gauges = {"vllm:num_requests_running": "running", "vllm:num_requests_waiting": "waiting",
+          "vllm:kv_cache_usage_perc": "kv_usage", "vllm:gpu_cache_usage_perc": "kv_usage"}
+metrics_options = {}
 parameters = {"max-num-seqs", "max-num-batched-tokens", "long-prefill-token-threshold"}
 scheduler = "vllm/v1/core/sched/scheduler.py:Scheduler.schedule"
 backends = ("cuda", "ascend")
@@ -16,6 +19,7 @@ def launch(model, backend, count):
 
 
 def profile(directory, options):
+    detailed = options.get("probe") != "timeline"
     config = {"profiler": "torch", "torch_profiler_dir": str(directory),
-              "torch_profiler_with_stack": True, "torch_profiler_record_shapes": True}
+              "torch_profiler_with_stack": detailed, "torch_profiler_record_shapes": detailed}
     return ["--profiler-config", json.dumps(config)], {}

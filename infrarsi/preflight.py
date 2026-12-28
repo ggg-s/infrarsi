@@ -36,6 +36,16 @@ def main():
         if not device.is_available() or device.device_count() < int(count):
             raise RuntimeError(f"Insufficient visible {backend} devices")
         result["devices"] = [device.get_device_name(i) for i in range(int(count))]
+        properties = []
+        for i in range(int(count)):
+            try:
+                props = device.get_device_properties(i)
+                fields = ("total_memory", "multi_processor_count", "major", "minor")
+                properties.append({key: getattr(props, key) for key in fields
+                                   if isinstance(getattr(props, key, None), int)})
+            except (AttributeError, RuntimeError, NotImplementedError):
+                properties.append({})
+        result["device_properties"] = properties
         if engine == "vllm":
             from vllm.platforms import current_platform
 

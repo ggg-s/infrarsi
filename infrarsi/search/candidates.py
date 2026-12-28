@@ -44,7 +44,8 @@ def validate(executor, child, action, edits, profile, directory, index):
     script = executor.workload.task.get("checks", {}).get(action)
     if script:
         run_check(executor, child, script, directory, index)
-    check = executor.run(child, "hit-check", profile=True, rate=profile["profile_rate"])
+    check = executor.run(child, "hit-check", profile=True, rate=profile["profile_rate"],
+                         probe=profile.get("probe"))
     if check.get("error"):
         raise ValueError(check["error"])
     hits = agent.eligible({**check, "engine": executor.target.engine})

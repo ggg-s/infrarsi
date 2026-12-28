@@ -1,4 +1,4 @@
-"""One-shot SSH bridge for a remote exchange-mode trial and a local Codex login."""
+"""SSH bridge for a remote exchange-mode trial and a local Codex login."""
 import argparse
 import json
 from pathlib import Path
@@ -10,6 +10,15 @@ from .agent import codex
 
 
 def relay(host, directory, port=22, control_path=None, wait_s=900):
+    for step in range(9):
+        remote = directory if not step else f"{directory}/decision-{step}"
+        proposal = exchange_once(host, remote, port, control_path, wait_s)
+        if proposal.get("action") != "probe":
+            return proposal
+    raise ValueError("Too many diagnostic steps")
+
+
+def exchange_once(host, directory, port, control_path, wait_s):
     if not directory.startswith("/") or not host or host.startswith("-") or wait_s < 1:
         raise ValueError("Specify a host, absolute proposal directory and positive timeout")
     ssh = ["ssh", "-o", "BatchMode=yes", "-p", str(port)]

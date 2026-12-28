@@ -60,7 +60,8 @@ class TraceTests(unittest.TestCase):
                 flow = dict(name="torch_to_npu", cat="async_npu", id=41)
                 rows = [
                     dict(ph="X", pid=4, tid=5, ts="7.0", dur=4, name="aten::op",
-                         args={"Call stack": f'File "/pkg/{pkg}/ops.py", line 2, in launch'}),
+                         args={"Call stack": f'File "/pkg/{pkg}/ops.py", line 2, in launch',
+                               "Input Dims": [[4, 2560]]}),
                     dict(flow, ph="s", pid=4, tid=5, ts="7.0"),
                     dict(flow, ph="f", pid=2, tid=7, ts="29.0"),
                     dict(ph="X", pid=2, tid=7, ts="29.0", dur="20", name="MatMul")]
@@ -68,6 +69,7 @@ class TraceTests(unittest.TestCase):
                 path.write_text(json.dumps(rows))
                 hit = traces.analyze(path, self.packages)["kernels"][0]
                 self.assertEqual(hit["link"], "flow")
+                self.assertEqual(hit["op_shapes"], [("aten::op", "[[4, 2560]]")])
                 self.assertEqual(hit["launch_site"], pkg + "/ops.py:launch")
 
     def test_source_drift_and_truncated_file(self):
@@ -140,7 +142,8 @@ class DecisionTests(unittest.TestCase):
             out = Path(tmp) / "experiment"
             result = Loop(task, Target(task, "cpu"), out).run(True)
             self.assertTrue(result["verdict"]["accepted"])
-            self.assertEqual(len(list(out.glob("*/warmup-0.json"))), 8)
+            self.assertEqual({p.parent for p in out.glob("*/warmup-0.json")},
+                             {p.parent for p in out.glob("*/result.json")})
             self.assertTrue((out / "001-precheck/result.json").is_file())
             self.assertIn("--flush-ms 0", (out / "launch.sh").read_text())
             self.assertFalse((out / "accepted.patch").exists())
