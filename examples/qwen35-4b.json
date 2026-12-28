@@ -4,6 +4,7 @@
     "vllm-cuda": {
       "engine": "vllm",
       "backend": "cuda",
+      "cache_triton_autotuning": true,
       "devices": [
         0
       ],
@@ -56,6 +57,8 @@
     }
   ],
   "repeat": 2,
+  "warmup_rounds": 1,
+  "reference_mode": "concurrent",
   "concurrency": 4,
   "slo": {
     "ttft_ms": 800,

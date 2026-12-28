@@ -139,6 +139,8 @@ class Target:
         if not self.cpu:
             key = "ASCEND_RT_VISIBLE_DEVICES" if self.backend == "ascend" else "CUDA_VISIBLE_DEVICES"
             env[key] = ",".join(self.devices)
+        if self.backend == "cuda" and self.options.get("cache_triton_autotuning"):
+            env["TRITON_CACHE_AUTOTUNING"] = "1"
         return env
 
     def inspect(self, runtime=True):

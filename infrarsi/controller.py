@@ -45,6 +45,11 @@ class Loop:
             raise ValueError("Use one rate for TTFT or closed-loop tests")
         if self.task.get("repeat", 1) < 1 or self.task.get("concurrency", 8) < 1:
             raise ValueError("Invalid repeat/concurrency")
+        if self.task.get("reference_mode", "serial") not in ("serial", "concurrent"):
+            raise ValueError("reference_mode must be serial or concurrent")
+        warmups = self.task.get("warmup_rounds", 0)
+        if type(warmups) is not int or warmups < 0:
+            raise ValueError("warmup_rounds must be a nonnegative integer")
         benchmark.samples(self.task, "dev")
         for limits in [self.task["slo"], *self.task.get("class_slo", {}).values()]:
             merged = {**self.task["slo"], **limits}
@@ -77,6 +82,27 @@ class Loop:
         directory = self.out / "reference"
         directory.mkdir()
         with runner.serve(self.target, base, self.target.base, directory, self.deadline) as port:
+            if self.task.get("reference_mode") == "concurrent":
+                for split in splits:
+                    rows = self.task[split]
+                    if all("expected" in row for row in rows):
+                        continue
+                    observed = benchmark.measure(port, self.task, split, self.rates[0], self.deadline)
+                    frozen = {}
+                    for reply in observed["rows"]:
+                        index = reply["index"] % len(rows)
+                        if "error" in reply or reply.get("correct") is False:
+                            raise ValueError(f"Invalid reference response at {split}[{index}]")
+                        if "expected" in rows[index]:
+                            continue
+                        value = (reply["output"], reply["tokens"])
+                        if frozen.setdefault(index, value) != value:
+                            raise ValueError(f"Inconsistent concurrent reference at {split}[{index}]")
+                    for index, (output, tokens) in frozen.items():
+                        row = rows[index]
+                        row["max_tokens"] = row["tokens"]
+                        row["tokens"], row["expected"] = tokens, output
+                return
             for row in missing:
                 remaining = self.deadline - time.monotonic()
                 if remaining <= 0:
@@ -88,6 +114,19 @@ class Loop:
                 row["max_tokens"] = row["tokens"]
                 row["expected"] = reply["output"]
                 row["tokens"] = reply["tokens"]
+
+    def warmup(self, port, directory):
+        # Never use the hidden workload for priming or candidate selection.
+        warm = benchmark.complete(port, self.task["model"], self.task["dev"][0],
+                                  min(self.task.get("timeout_s", 60),
+                                      max(.001, self.deadline - time.monotonic())))
+        if not warm.get("correct"):
+            raise ValueError(f"Warmup failed: {warm}")
+        for index in range(self.task.get("warmup_rounds", 0)):
+            observed = benchmark.measure(port, self.task, "dev", self.rates[0], self.deadline)
+            write(directory / f"warmup-{index}.json", observed)
+            if not all(row.get("correct") for row in observed["rows"]):
+                raise ValueError("Concurrent warmup failed")
 
     def trial(self, root, params, label, split="dev", profile=False):
         if self.count >= self.max_trials or time.monotonic() >= self.deadline:
@@ -102,10 +141,7 @@ class Loop:
                 output = directory / "traces"
                 with runner.serve(self.target, root, params, directory, self.deadline,
                                   traces=output) as port:
-                    warm = benchmark.complete(port, self.task["model"], self.task["dev"][0],
-                                              self.task.get("timeout_s", 60))
-                    if not warm.get("correct"):
-                        raise ValueError("Diagnostic warmup failed")
+                    self.warmup(port, directory)
                     with runner.capture(self.target, port, output, self.deadline):
                         measured = benchmark.measure(port, self.task, split, self.rates[0], self.deadline)
                         write(directory / "diagnostic.json", measured)
@@ -135,10 +171,7 @@ class Loop:
             else:
                 reports = []
                 with runner.serve(self.target, root, params, directory, self.deadline) as port:
-                    warm = benchmark.complete(port, self.task["model"], self.task["dev"][0],
-                                              self.task.get("timeout_s", 60))
-                    if not warm.get("correct"):
-                        raise ValueError(f"Warmup failed: {warm}")
+                    self.warmup(port, directory)
                     for index, rate in enumerate(self.rates):
                         observed = benchmark.measure(port, self.task, split, rate, self.deadline)
                         write(directory / f"requests-{index}.json", observed)
@@ -185,7 +218,8 @@ class Loop:
                 break
             evidence = {"engine": self.target.engine, "backend": self.target.backend,
                         "load": {"rates": self.rates, "concurrency": self.task.get("concurrency", 8),
-                                 "repeat": self.task.get("repeat", 1)},
+                                 "repeat": self.task.get("repeat", 1),
+                                 "warmup_rounds": self.task.get("warmup_rounds", 0)},
                         "class_slo": self.task.get("class_slo", {}),
                         "search_space": {k: list(dict.fromkeys([self.target.base[k], *vs]))
                                          for k, vs in self.target.search.items()},
@@ -216,6 +250,7 @@ class Loop:
                 action = proposal.get("action", "scheduler")
                 child, params = parent, best["params"]
                 edits = set()
+                comparison = []
                 if action == "config":
                     params = agent.configure(proposal, params, evidence["search_space"])
                 elif action in ("scheduler", "kernel") and not proposal.get("params"):
@@ -230,11 +265,13 @@ class Loop:
                     if check.get("error") or not edits.issubset(agent.eligible(
                             {**check, "engine": self.target.engine})[action]):
                         raise ValueError(check.get("error") or "Edited function not reached")
+                    comparison = traces.compare(profile, check, edits)
+                    write(directory / "comparison.json", comparison)
                 else:
                     raise ValueError("Expected a single config, scheduler or kernel intervention")
                 trial = self.trial(child, params, "candidate")
                 last_failure = None
-                self.history.append({"proposal": proposal, "result": trial})
+                self.history.append({"proposal": proposal, "result": trial, "comparison": comparison})
                 if "score" in trial and trial["score"] > best["score"]:
                     parent, best = child, trial
                     self.changed_sites.update(edits)
@@ -331,6 +368,8 @@ class Loop:
         if not self.target.cpu:
             key = "ASCEND_RT_VISIBLE_DEVICES" if self.target.backend == "ascend" else "CUDA_VISIBLE_DEVICES"
             lines.append(f'export {key}={",".join(self.target.devices)}')
+        if self.target.backend == "cuda" and self.target.options.get("cache_triton_autotuning"):
+            lines.append("export TRITON_CACHE_AUTOTUNING=1")
         lines += ['cd "$work"', 'export PYTHONPATH="$work${PYTHONPATH:+:$PYTHONPATH}"',
                   shlex.join(self.target.command(params, 30000))]
         script = self.out / "launch.sh"

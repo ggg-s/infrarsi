@@ -34,7 +34,10 @@ class TraceTests(unittest.TestCase):
         kernel = dict(host, cat="kernel", name="fused", ts=50, dur=400,
                       args={"correlation": 3})
         # Reused IDs in another rank must not inherit this launch.
-        for i, rows in enumerate([[kernel, runtime, frame], [dict(kernel, name="unrelated")]]):
+        outer = dict(frame, ts=9, dur=6, name="vllm/ops.py(5): fused")
+        expired = dict(outer, ts=9.4, dur=.5)
+        for i, rows in enumerate([[kernel, runtime, outer, expired, frame],
+                                  [dict(kernel, name="unrelated")]]):
             with gzip.open(self.root / f"rank{i}.pt.trace.json.gz", "wt") as out:
                 json.dump({"traceEvents": rows}, out)
         analysis = traces.analyze(self.root, {"vllm": self.packages["vllm"]})
@@ -43,9 +46,13 @@ class TraceTests(unittest.TestCase):
         first, second = analysis["kernels"]
         self.assertEqual(first["launch_site"], "vllm/ops.py:launch")
         self.assertEqual(first["jit_site"], "vllm/ops.py:fused")
+        self.assertEqual(first["caller_chain"], ["vllm/ops.py:fused", "vllm/ops.py:launch"])
         self.assertIsNone(second["launch_site"])
         self.assertEqual(agent.eligible(dict(analysis, engine="vllm"))["kernel"],
                          ["vllm/ops.py:fused", "vllm/ops.py:launch"])
+        changed = {"kernels": [dict(first, device_ms=.6, calls=2)]}
+        comparison = traces.compare(analysis, changed, {"vllm/ops.py:launch"})
+        self.assertAlmostEqual(comparison[0]["mean_duration_change"], -.25)
 
     def test_npu_flows_and_plugin_paths(self):
         for pkg in ("vllm_ascend", "sgl_kernel_npu", "sglang"):
@@ -84,9 +91,22 @@ class TraceTests(unittest.TestCase):
             else:
                 self.assertEqual(body["activities"], ["CPU", "GPU"])
                 self.assertTrue(body["with_stack"])
+        qwen = Target(read_task(EXAMPLES / "qwen35-4b.json"), "vllm-cuda")
+        self.assertEqual(qwen.env([])["TRITON_CACHE_AUTOTUNING"], "1")
 
 
 class DecisionTests(unittest.TestCase):
+    def test_reference_disagreement_fails_closed(self):
+        task = read_task(EXAMPLES / "cpu.json")
+        del task["dev"][0]["expected"]
+        task["reference_mode"] = "concurrent"
+        rows = [{"index": i, "output": str(i), "tokens": 2} for i in (0, 2)]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner, "serve"), patch(
+                "infrarsi.benchmark.measure", return_value={"rows": rows}):
+            loop = Loop(task, Target(task, "cpu"), Path(tmp))
+            with self.assertRaisesRegex(ValueError, "Inconsistent concurrent reference"):
+                loop.capture_reference(Path(tmp), False)
+
     def test_exchange_relay(self):
         proposal = {"action": "stop", "stop": "no evidence"}
         with patch.object(relay.subprocess, "run") as run, patch.object(
@@ -110,11 +130,16 @@ class DecisionTests(unittest.TestCase):
         task["budget_per_target"]["config_trials"] = 1
         task["agent"] = {"mode": "codex", "rounds": 1}
         task["holdout_pairs"] = 2
+        task["warmup_rounds"] = 1
+        task["reference_mode"] = "concurrent"
+        for row in task["dev"] + task["holdout"]:
+            del row["expected"]
         decision = dict(action="config", params={"flush-ms": 0},
                         hypothesis="Remove artificial wait", prediction="Improved goodput")
         with tempfile.TemporaryDirectory() as tmp, patch.object(agent, "codex", return_value=decision):
             out = Path(tmp) / "experiment"
             result = Loop(task, Target(task, "cpu"), out).run(True)
             self.assertTrue(result["verdict"]["accepted"])
+            self.assertEqual(len(list(out.glob("*/warmup-0.json"))), 6)
             self.assertIn("--flush-ms 0", (out / "launch.sh").read_text())
             self.assertFalse((out / "accepted.patch").exists())

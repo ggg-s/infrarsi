@@ -37,6 +37,9 @@ python3 -m infrarsi optimize examples/engines.json --target vllm-ascend
 | `addon` | vLLM 昇腾必填 vllm_ascend 包目录。SGLang 昇腾可额外指定 sgl_kernel_npu 包目录 |
 | `python` | 目标环境的解释器绝对路径，默认当前解释器。先安装匹配的框架、设备运行时、插件入口和已编译扩展，确保 Python 包可独立复制且依赖可见 |
 | `devices` | 物理卡 ID 列表。长度作为单机 TP，分别设置 CUDA_VISIBLE_DEVICES 或 ASCEND_RT_VISIBLE_DEVICES。按同机设备文件锁防止本工具的不同任务抢占 |
+| `cache_triton_autotuning` | CUDA 目标可选。设为 true 时对整次任务和导出脚本设置 TRITON_CACHE_AUTOTUNING=1。仅对支持该变量的 Triton 版本生效。适合多次重启的热缓存实验，比较冷启动时请单独隔离各方缓存。启动到健康检查的耗时见 startup.json |
+| `warmup_rounds` | 任务级选项。单请求预热后，再按首个配置速率或闭环并发跑指定轮数的开发集，默认 0。并发预热在原生采集和评分前执行，结果单存 warmup-N.json，不计分，不使用留出集 |
+| `reference_mode` | 任务级选项。缺少 expected 时默认 serial 逐条冻结原版输出。设为 concurrent 后按各自样本组、首档速率、并发数和 repeat 采集。相同样本多次返回的文本或 token 数不一致会停止。数值受批次影响的模型仍可能在后续复测失败 |
 | `parameters` / `search` | 固定启动参数及可调网格。键省略前导双横线。搜索维度需在 parameters 中有起始值。先单维后组合，受 config_trials 限制 |
 | `sites` | 优先观察的同步 Python 函数，格式为 包名/文件.py:类名.方法名。原生 trace 还会动态发现函数。手动设目标的 native_profile 为 false 时只在这些函数中插入主机探针，不能做设备归因 |
 | `agent` | 默认使用本机已登录的 codex CLI。mode 为 openai 时设置完整的 Chat Completions url、编程模型 model 和 rounds。鉴权可从 INFRARSI_AGENT_KEY 读取。此接口应独立于被测引擎 |
@@ -93,4 +96,5 @@ python3 -m infrarsi.relay gpu-lab /experiments/run/vllm-cuda/proposal-0
 - `report.json`、`history.sqlite` 记录基线、最佳参数、开发结果、逐对终验和耗时。
 - `manifest.json`、`task.json` 记录源码版本、包路径、设备和冻结的参考输出。
 - 每次测量目录含启动命令、服务日志、请求记录或插桩事件。每次提案目录含证据、编辑指令及补丁或拒绝原因。
+- 热点的 `caller_chain` 保留按设备时间占比最大的匹配路径，最多五层，从外到内排列，便于追溯通用包装函数的实际调用者。`comparison.json` 对比补丁前后均出现在摘要中的同名热点、调用次数与平均耗时变化。形状与并发可能改变，最终验收仍按独立无探针请求结果。
 - `candidate.patch` 是送交留出复测的差异。仅通过的源码版本生成 `accepted.patch`。补丁以包的父目录为根。多包目标使用统一临时目录，`launch.sh` 会自动重建。没有可行版本时不生成启动脚本。
