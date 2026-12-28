@@ -1,6 +1,8 @@
-# InfraRSI v0.3
+# InfraRSI v0.3.1
 
-在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。单机实验支持恢复和离线复核，可提取跨任务经验。见 [当前框架与验收矩阵](docs/framework.md) 和 [长期设计](design.md)。
+[代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
+
+在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。单机实验支持恢复和离线复核，可提取跨任务经验。
 
 ## 本地运行
 

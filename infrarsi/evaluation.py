@@ -1,46 +1,5 @@
-"""Planning, control validation and paired decisions, independent of the agent."""
-import math
+"""Control calibration, paired acceptance and interpretation of observed metrics."""
 import statistics
-
-
-def plan(loop, optimize):
-    task = loop.task
-    controls = task.get("aa_repeats", 2) if optimize else 0
-    precheck = int(optimize and task.get("reference_mode") == "concurrent")
-    rounds = task["agent"].get("rounds", 2) if optimize else 0
-    reserved = loop.reserved if optimize else 0
-    limit = loop.budget.get("config_trials", 8)
-    for n in (controls, rounds, loop.holdout_pairs, loop.max_trials, limit,
-              task.get("repeat", 1), task.get("concurrency", 8)):
-        if type(n) is not int or n < 0:
-            raise ValueError("Counts and budgets must be nonnegative integers")
-    if optimize and controls < 2:
-        raise ValueError("At least two independent control runs are required")
-    checks = task.get("checks", {})
-    for action, filename in checks.items():
-        if action not in ("scheduler", "kernel") or not (loop.target.root / filename).is_file():
-            raise ValueError(f"Expected a local Python check for {action}")
-    if optimize and task["agent"]["mode"] == "openai":
-        if not task["agent"].get("model") or not task["agent"].get("url"):
-            raise ValueError("OpenAI-compatible agent requires url and model")
-    for key, value in (("timeout", task.get("timeout_s", 60)),
-                       ("device_hours", loop.budget.get("device_hours", 24)),
-                       ("agent timeout", task.get("agent", {}).get("timeout_s", 240))):
-        if not math.isfinite(value) or value <= 0:
-            raise ValueError(f"Invalid {key}")
-    space = math.prod(len(set([loop.target.base[k], *values]))
-                      for k, values in loop.target.search.items())
-    # A/A observations double as the original configuration's development runs.
-    extra = max(0, controls - 1) + precheck
-    minimum = extra + 1 + (3 if optimize else 0) + reserved
-    if loop.max_trials < minimum:
-        raise ValueError(f"Need at least {minimum} trials including A/A and holdout")
-    configs = min(limit, space, loop.max_trials - minimum + 1)
-    return {"target": loop.target.name, "controls": controls, "holdout_precheck": precheck,
-            "grid_size": space,
-            "configurations": configs, "requested_rounds": rounds, "reserved": reserved,
-            "budgeted_code_rounds": min(rounds, (loop.max_trials - extra - configs - reserved) // 3),
-            "max_trials": loop.max_trials, "device_hours": loop.budget.get("device_hours", 24)}
 
 
 def calibration(trials, objective):

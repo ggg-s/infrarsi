@@ -1,5 +1,4 @@
 """Resolve package roots and translate target-specific serving options."""
-import ast
 import itertools
 import json
 import os
@@ -8,16 +7,8 @@ import re
 import subprocess
 import sys
 
-
-SCHEDULERS = {
-    "sglang": "sglang/srt/managers/scheduler.py:Scheduler._get_new_batch_prefill_raw",
-    "vllm": "vllm/v1/core/sched/scheduler.py:Scheduler.schedule",
-}
-PARAMETERS = {
-    "sglang": {"max-running-requests", "chunked-prefill-size", "max-prefill-tokens"},
-    "vllm": {"max-num-seqs", "max-num-batched-tokens", "long-prefill-token-threshold"},
-    "cpu_engine": {"flush-ms"},
-}
+from .engines import REGISTRY
+from .patches import locate
 
 
 def read_task(filename):
@@ -35,25 +26,6 @@ def read_task(filename):
     return task
 
 
-def locate(root, key):
-    """Return a bounded editing site within a package."""
-    file, symbol = key.split(":")
-    path = (root / file).resolve()
-    if not path.is_relative_to(root.resolve()) or path.suffix != ".py":
-        raise ValueError(f"Invalid source path: {file}")
-    text = path.read_text()
-    node = ast.parse(text, filename=str(path))
-    for name in symbol.split("."):
-        matches = [n for n in node.body if getattr(n, "name", None) == name]
-        if len(matches) != 1:
-            raise ValueError(f"Ambiguous or absent symbol: {key}")
-        node = matches[0]
-    if not isinstance(node, ast.FunctionDef) or node.body[0].lineno == node.lineno:
-        raise ValueError(f"Expected a multi-line synchronous function: {key}")
-    lines = text.splitlines(keepends=True)
-    return path, lines, node
-
-
 def revision(path):
     result = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"],
                             capture_output=True, text=True)
@@ -69,28 +41,28 @@ class Target:
         self.backend = self.options["backend"]
         self.python = self.options.get("python", sys.executable)
         self.model = task["model"]
-        self.cpu = self.engine == "cpu_engine"
-        if self.engine not in PARAMETERS or self.backend not in (
-            ("cpu",) if self.cpu else ("cuda", "ascend")
-        ):
+        self.cpu = self.backend == "cpu"
+        self.adapter = REGISTRY.get(self.engine)
+        if not self.adapter or self.backend not in self.adapter.backends:
             raise ValueError(f"Unsupported target {self.engine}/{self.backend}")
         self.devices = [str(d) for d in self.options.get("devices", [])]
         if not self.cpu and (not self.devices or not all(d.isdecimal() for d in self.devices)
                              or len(set(self.devices)) != len(self.devices)):
             raise ValueError("List distinct physical device IDs in devices")
         self.packages = {self.engine: (self.root / self.options["package"]).resolve()}
-        if self.backend == "ascend":
-            if self.engine == "vllm" or self.options.get("addon"):
-                addon = "vllm_ascend" if self.engine == "vllm" else "sgl_kernel_npu"
-                self.packages[addon] = (self.root / self.options["addon"]).resolve()
-        self.sites = self.options.get("sites") or [SCHEDULERS.get(self.engine)]
+        addon = self.adapter.addon(self.backend, self.options)
+        if addon:
+            if not self.options.get("addon"):
+                raise ValueError(f"Missing addon path for {addon}")
+            self.packages[addon] = (self.root / self.options["addon"]).resolve()
+        self.sites = self.options.get("sites") or [self.adapter.scheduler]
         if not all(site and site.split("/")[0] in self.packages
                    and ".." not in Path(site).parts for site in self.sites):
             raise ValueError("Each site must be inside a configured package")
         self.base = self.options.get("parameters", {})
         self.search = self.options.get("search", {})
         for key, values in self.search.items():
-            if key not in PARAMETERS[self.engine] or not values or key not in self.base:
+            if key not in self.adapter.parameters or not values or key not in self.base:
                 raise ValueError(f"Unsupported or uninitialized tuning dimension: {key}")
             if any(type(v) is not int or v < 0 for v in values):
                 raise ValueError(f"Invalid grid: {key}")
@@ -110,16 +82,7 @@ class Target:
                     yield {**self.base, **dict(zip(keys, values))}
 
     def command(self, params, port):
-        count = str(len(self.devices))
-        if self.cpu:
-            args = ["-m", "cpu_engine"]
-        elif self.engine == "sglang":
-            device = "npu" if self.backend == "ascend" else "cuda"
-            args = ["-m", "sglang.launch_server", "--model-path", self.model,
-                    "--tp-size", count, "--device", device]
-        else:
-            args = ["-m", "vllm.entrypoints.openai.api_server", "--model", self.model,
-                    "--tensor-parallel-size", count]
+        args = self.adapter.launch(self.model, self.backend, len(self.devices))
         args.extend(["--host", "127.0.0.1", "--port", str(port)])
         for key, value in params.items():
             if value is False or value is None:
@@ -136,6 +99,11 @@ class Target:
             paths.append(env["PYTHONPATH"])
         env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(paths))
         env.pop("INFRARSI_AGENT_KEY", None)
+        env.update(self.device_env())
+        return env
+
+    def device_env(self):
+        env = {}
         if not self.cpu:
             key = "ASCEND_RT_VISIBLE_DEVICES" if self.backend == "ascend" else "CUDA_VISIBLE_DEVICES"
             env[key] = ",".join(self.devices)

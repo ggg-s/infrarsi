@@ -1,0 +1,61 @@
+"""Own a single measurement from budget reservation to durable completion."""
+import time
+
+from .. import benchmark, runner
+from ..journal import digest, write
+from .profiling import measure_profile
+from .variant import Variant
+
+
+class TrialExecutor:
+    def __init__(self, target, workload, log, max_trials):
+        self.target = target
+        self.workload = workload
+        self.log = log
+        self.max_trials = max_trials
+
+    def run(self, variant: Variant, label, split="dev", profile=False, rate=None):
+        descriptor = [label, variant.params, split, profile, digest(variant.patch), rate]
+        physical, cached = self.log.reserve(descriptor, self.max_trials)
+        if cached:
+            if "score" in cached:
+                cached["score"] = tuple(cached["score"])
+            return cached
+        directory = self.log.out / f"{physical:03d}-{label}"
+        directory.mkdir()
+        start = time.monotonic()
+        result = {"trial": physical, "label": label, "params": variant.params,
+                  "split": split, "variant": variant.identity}
+        try:
+            if profile:
+                result["profile_rate"] = self.workload.rates[0] if rate is None else rate
+                result.update(measure_profile(self.target, variant, self.workload, directory,
+                                              split, result["profile_rate"]))
+            else:
+                self._measure(variant, directory, label, split, result)
+        except (ValueError, RuntimeError, OSError, SyntaxError) as exc:
+            result["error"] = str(exc)
+        result["device_seconds"] = (time.monotonic() - start) * max(len(self.target.devices), 1)
+        write(directory / "result.json", result)
+        self.log.commit(result)
+        print(f"{directory.name} {result.get('error', result.get('score', 'ok'))}", flush=True)
+        return result
+
+    def _measure(self, variant, directory, label, split, result):
+        workload = self.workload
+        reports = []
+        with runner.serve(self.target, variant.root, variant.params, directory,
+                          workload.deadline) as port:
+            workload.warmup(port, directory)
+            if label == "precheck":
+                workload.check_reference(port)
+                result["reproducible"] = True
+                return
+            for index, rate in enumerate(workload.rates):
+                observed = benchmark.measure(port, workload.task, split, rate, workload.deadline)
+                write(directory / f"requests-{index}.json", observed)
+                reports.append(benchmark.summarize(observed, workload.task))
+            if label == "control":
+                workload.check_reference(port)
+        result["reports"] = reports
+        result["score"] = benchmark.score(reports, workload.task.get("objective", "goodput_rps"))

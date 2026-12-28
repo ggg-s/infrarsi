@@ -7,7 +7,8 @@ import tempfile
 
 from . import agent, traces, experience, audit
 from .adapters import Target, read_task
-from .controller import Loop, write
+from .controller import Loop
+from .journal import write
 
 
 def main():

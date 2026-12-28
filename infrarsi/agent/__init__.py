@@ -1,0 +1,22 @@
+"""Public coding-agent API. Backends propose changes and never score them."""
+from .context import eligible, source_context
+from ..patches import apply_edits, configure, diff
+from .protocol import SYSTEM, parse
+from .providers import codex, exchange, offline, openai
+
+
+def propose(settings, root, evidence, directory=None):
+    mode = settings["mode"]
+    if mode == "offline":
+        return offline(evidence, root)
+    sites = eligible(evidence)
+    context = {**evidence, "eligible": sites, "sources": {
+        site: source_context(root, site, 6000) for group in sites.values() for site in group
+    }}
+    if mode == "codex":
+        return codex(settings, root, context)
+    if mode == "exchange":
+        return exchange(settings, directory, context)
+    if mode == "openai":
+        return openai(settings, context)
+    raise ValueError(f"Unknown coding backend: {mode}")
