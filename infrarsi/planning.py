@@ -3,9 +3,11 @@ import math
 
 from . import benchmark
 from .analysis.probes import policy
+from .correctness.policy import settings
 
 
 def plan(task, target, optimize):
+    correctness = settings(task)
     budget = task.get("budget_per_target", {})
     max_trials = budget.get("max_trials", 60)
     holdout_pairs = task.get("holdout_pairs", 3)
@@ -59,7 +61,7 @@ def plan(task, target, optimize):
         raise ValueError("At least two independent control runs are required")
     checks = task.get("checks", {})
     for action, filename in checks.items():
-        if action not in ("scheduler", "kernel") or not (target.root / filename).is_file():
+        if action not in ("scheduler", "kernel", "model") or not (target.root / filename).is_file():
             raise ValueError(f"Expected a local Python check for {action}")
     if optimize and task["agent"]["mode"] == "openai":
         if not task["agent"].get("model") or not task["agent"].get("url"):
@@ -75,7 +77,7 @@ def plan(task, target, optimize):
     extra = max(0, controls - 1) + precheck
     diagnostics = policy(task, target) if optimize else None
     cap = diagnostics["max_probes"] if optimize else 0
-    cost = 2 + cap
+    cost = 2 + cap + int(not target.cpu and correctness["kernel_mode"] == "replay")
     intervention = 3 if cap else int(optimize)
     minimum = extra + 1 + intervention + reserved
     if max_trials < minimum:
@@ -83,6 +85,7 @@ def plan(task, target, optimize):
     configs = min(limit, space, max_trials - minimum + 1)
     code_rounds = (max_trials - extra - configs - reserved) // cost if cap else 0
     return {"target": target.name, "controls": controls, "holdout_precheck": precheck,
+            "correctness": correctness,
             "grid_size": space, "diagnostics": diagnostics,
             "configurations": configs, "requested_rounds": rounds, "reserved": reserved,
             "budgeted_code_rounds": min(rounds, code_rounds),

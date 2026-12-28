@@ -2,6 +2,7 @@
 import time
 
 from .. import benchmark, runner
+from ..correctness import Violation
 from ..journal import write
 
 
@@ -61,12 +62,13 @@ class Workload:
                                   min(self.task.get("timeout_s", 60),
                                       max(.001, self.deadline - time.monotonic())))
         if not warm.get("correct"):
-            raise ValueError(f"Warmup failed: {warm}")
+            raise Violation("warmup", "request failed" if "error" in warm else "output mismatch",
+                            request=0, **warm.get("mismatch", {}))
         for index in range(self.task.get("warmup_rounds", 0)):
             observed = benchmark.measure(port, self.task, "dev", self.rates[0], self.deadline)
             write(directory / f"warmup-{index}.json", observed)
             if not all(row.get("correct") for row in observed["rows"]):
-                raise ValueError("Concurrent warmup failed")
+                raise Violation("warmup", "concurrent output mismatch or failed request")
 
     def check_reference(self, port):
         for rate in self.rates:

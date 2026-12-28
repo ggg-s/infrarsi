@@ -41,6 +41,10 @@ def diagnose(executor, parent, best, history, calibration, manifest, plan, hints
         if "error" in profile:
             raise ValueError(profile["error"])
     context = evidence.build(task, target, manifest, best, profile, history, calibration, hints)
+    context["verification_policy"] = {
+        **plan["correctness"], "task_checks": sorted(task.get("checks", {})),
+        "replay_sites": target.options.get("replay_sites", {}),
+        "inherited_actions": sorted(parent.actions)}
     if not adaptive:
         proposal = decide(executor.log, key, task["agent"], parent, context, directory,
                           executor.workload.deadline)
@@ -50,8 +54,10 @@ def diagnose(executor, parent, best, history, calibration, manifest, plan, hints
     context["inspected_sources"] = {s: agent.source_context(parent.root, s, 3000)
                                     for s in target.sites[:6]}
     observations = context["observations"] = []
-    remaining = plan["max_trials"] - plan["reserved"] - executor.log.step
-    limit = min(policy["max_probes"], max(0, remaining - 2))
+    remaining = plan["max_trials"] - plan["reserved"] - executor.log.spent
+    replay_required = ("kernel" in parent.actions and
+                       plan["correctness"]["kernel_mode"] == "replay")
+    limit = min(policy["max_probes"], max(0, remaining - 2 - int(replay_required)))
     rates = [row["rate"] for row in best["reports"]]
     for step in range(limit + 1):
         choices = []
@@ -62,6 +68,7 @@ def diagnose(executor, parent, best, history, calibration, manifest, plan, hints
                 if unused:
                     choices.append({"probe": name, "rates": unused, "purpose": description})
         context["diagnostic_plan"] = {"choices": choices, "preferred_rate": rate,
+                                      "trials_before_holdout": remaining - step,
                                       "probes_left": limit - step if choices else 0}
         folder = directory if step == 0 else directory / f"decision-{step}"
         proposal = decide(executor.log, f"{key}-decision-{step}", task["agent"], parent,

@@ -47,6 +47,10 @@
   "concurrency": 4,
   "slo": {"ttft_ms": 800, "tpot_ms": 50, "attainment": 0.99},
   "objective": "goodput_rps",
+  "correctness": {
+    "repairs": 1, "top_k": 5, "min_overlap": 0.8, "logprob_atol": 0.05,
+    "kernel_mode": "replay", "samples": 2, "atol": 0.001, "rtol": 0.001
+  },
   "diagnostics": {"mode": "adaptive", "max_probes": 2},
   "agent": {
     "mode": "codex",

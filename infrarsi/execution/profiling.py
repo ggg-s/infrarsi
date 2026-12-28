@@ -5,6 +5,7 @@ import tempfile
 
 from .. import benchmark, runner, traces
 from .metrics import sample_metrics
+from ..correctness.generation import check_rows
 from ..journal import write
 
 
@@ -14,8 +15,8 @@ def measure_profile(target, variant, workload, directory, split, rate, probe=Non
     def measure(port):
         result = benchmark.measure(port, workload.task, split, rate, deadline)
         write(directory / "diagnostic.json", result)
-        if not all(row.get("correct") for row in result["rows"]):
-            raise ValueError("Invalid diagnostic output")
+        check_rows(result["rows"], "diagnostic", len(workload.task[split]) *
+                   workload.task.get("repeat", 1))
 
     if probe == "runtime":
         params = {**variant.params, **target.adapter.metrics_options}

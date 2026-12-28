@@ -29,6 +29,8 @@ CLI → planning → controller
 | 增加硬件环境配置 | [adapters.py](../infrarsi/adapters.py) 与 [preflight.py](../infrarsi/preflight.py) | 实验和导出脚本共享 device_env，目标解释器检查实际可见设备 |
 | 调整请求协议或发压 | [benchmark/client.py](../infrarsi/benchmark/client.py) | 保留逐请求记录。计分和离线复核共用 [metrics.py](../infrarsi/benchmark/metrics.py) |
 | 新增 trace 格式或关联规则 | [traces](../infrarsi/traces/) | chrome 负责读取，attribution 负责单文件事件关联，sources 负责源码匹配，summary 聚合和对比 |
+| 修改正确性策略 | [correctness](../infrarsi/correctness/) | policy 决定必需检查，gate 负责在线验证，capture、replay、numerical 负责张量差分，logits 负责完整词表比较 |
+| 调整自主修复 | [search/repairs.py](../infrarsi/search/repairs.py) | 只接收开发阶段的失败数据，限制修复预算、动作和来源，重验通过后才允许计分 |
 | 增加诊断能力 | [analysis](../infrarsi/analysis/) 和 [execution/profiling.py](../infrarsi/execution/profiling.py) | 声明允许的探针与适用后端，独立执行采集。引擎特有的指标和启动项放在各自适配器 |
 | 修改诊断流程 | [search/diagnostics.py](../infrarsi/search/diagnostics.py) | 按父版本保存每一步决策、预算和对应的观测。按来源选择命中检查，独立复核收益 |
 | 调整 Agent 能看到的证据 | [search/evidence.py](../infrarsi/search/evidence.py) 与 [agent/context.py](../infrarsi/agent/context.py) | 只允许开发流量摘要与可编辑范围。留出样本不得出现在请求中 |

@@ -1,6 +1,6 @@
-# InfraRSI v0.4.0
+# InfraRSI v0.5.0
 
-[主动诊断与收益预测](docs/diagnostics.md) · [代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
+[正确性验证与自主修复](docs/correctness.md) · [主动诊断与收益预测](docs/diagnostics.md) · [代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
 
 在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。单机实验支持恢复和离线复核，可提取跨任务经验。
 
@@ -24,7 +24,7 @@ CPU 示例使用双词模型、真实 HTTP 流式请求和确定性规则。先�
 
 ## 实验控制
 
-1. `plan` 离线检查任务、参数空间与试验预算，不启动模型。用 `probe --static` 核对源码，去掉 `--static` 再检查目标解释器、硬件和已注册平台。plan 的 budgeted_code_rounds 按每轮探针上限加两次启动保守估算，实际还受时间和失败次数影响。
+1. `plan` 离线检查任务、参数空间与试验预算，不启动模型。用 `probe --static` 核对源码，去掉 `--static` 再检查目标解释器、硬件和已注册平台。plan 的 budgeted_code_rounds 计入探针上限、源码命中复测与候选计分，真实引擎默认再预留一次 Kernel 捕获启动，实际还受时间和失败次数影响。
 2. `optimize` 默认独立启动原版两次（`aa_repeats` 最少为 2），在每个速率验证开发与留出输出，开发数据兼作原始基线。并发参考模式另外预留一次独立启动，按终验顺序在预热后直接检查留出输出。原版输出不一致时停止，先查看 `calibration.json` 与对应控制试验。波动范围只作诊断。Agent 不接收留出流量或分数。纯 `baseline` 保留快速开发集评测行为。
 3. 可通过任务级 `"checks": {"kernel": "checks/compare.py", "scheduler": "checks/policy.py"}` 指定自己的独立测试脚本。路径相对任务文件，用目标解释器启动，当前目录为候选包的父目录。非零退出或超时会拒绝该提案，日志在 `proposal-N/check.log`。未指定脚本时仍有服务级精确输出检查，不能据此断言算子数值等价。
 4. 中断后使用同一命令和输出路径并追加 `--resume`。例如 `python3 -m infrarsi optimize examples/cpu.json --out runs/example --resume`。仅适用于同版本新建的受信任目录。会核对任务、运行时、源码内容、检查脚本、经验快照和本地模型文件元数据。权重只检查文件名、大小和修改时间，外部模型 ID 需要自行固定 revision。已登记决策和测量复用，未完成尝试保留且扣费，墙钟期限不会延长。已完成任务只读回既有判定。不要在旧目录中替换模型或放宽验收标准。
@@ -60,6 +60,12 @@ python3 -m infrarsi optimize examples/engines.json --target vllm-ascend
 
 `probe --static` 检查源码符号并展示命令。普通 `probe` 还会在目标解释器检查模块位置、PyTorch、可见设备和 vLLM 平台类型。它不会加载模型。硬件验收需在目标节点运行 baseline 和 optimize。若引擎使用非标准插件覆盖类，请更新 sites，零命中会停止该提案。
 
+## 正确性验证与自主修复
+
+每次候选修改后，控制器按累计改动选择验证。修改参数后逐请求核对原版输出并反序重放，修改调度后还要验证断开请求后的恢复和混合并发，修改 Kernel 后默认采集原版张量并在候选代码上独立回放。任何必要检查失败都不会产生性能得分。真实引擎需支持 /v1/completions 的 return_token_ids 和 logprobs。完整词表验证可通过 checks.model 接入。
+
+开发集检查失败时，编程 Agent 默认可分析并修复一次。它必须从原父版本重新提交完整方案，随后重跑验证。失败明细记录在 proposal-N/failure.json，修复记录在 repair-M 子目录。留出集终验不向 Agent 反馈。详见[验证策略、阈值与运行限制](docs/correctness.md)。
+
 ## 主动诊断
 
 [Qwen3.5-4B 示例](examples/qwen35-4b.json) 和[四种引擎目标](examples/engines.json) 默认启用 `"diagnostics": {"mode": "adaptive", "max_probes": 2}`。每轮先看模型结构、硬件、源码片段和无探针测量。Agent 可直接调参或停止，也可以逐次选择负载和探针，再决定改哪里。
@@ -88,7 +94,7 @@ python3 -m infrarsi analyze examples/engines.json --target vllm-ascend --trace /
 
 ## Coding Agent
 
-真实引擎示例先测一个基线配置。增加 `budget_per_target.config_trials` 可让网格搜索先跑更多组合。每轮 Agent 比较模型结构、设备、SLO、开发集历史、调度函数、热点算子与 shape，在 `config`、`scheduler`、`kernel` 和 `stop` 之间决策。调参限于搜索空间，源码替换限于已观测的调度函数、设备调用者或唯一匹配的 Triton 函数。控制器检查候选能否再次命中，并用无探针进程测量。当前支持 Python 调度、分派和 Triton 函数体，未实现 CUDA C++、Ascend C 的构建与算子级数值验收。
+真实引擎示例先测一个基线配置。增加 `budget_per_target.config_trials` 可让网格搜索先跑更多组合。每轮 Agent 比较模型结构、设备、SLO、开发集历史、调度函数、热点算子与 shape，在 `config`、`scheduler`、`kernel` 和 `stop` 之间决策。调参限于搜索空间，源码替换限于已观测的调度函数、设备调用者或唯一匹配的 Triton 函数。控制器检查候选能否再次命中，并用无探针进程测量。当前支持 Python 调度、分派和 Triton 函数体，CUDA C++、Ascend C 的编译和专用验证需要外部工具。
 
 ```sh
 codex login status
@@ -114,7 +120,7 @@ python3 -m infrarsi.relay gpu-lab /experiments/run/vllm-cuda/proposal-0
 1. `dev` 和 `holdout` 各是一组不同的 prompt。tokens 为生成上限。手工提供 expected 时逐条核对精确文本与实际 token 数。省略 expected 时用各目标原版初始配置的贪心输出冻结参考，允许正常 EOS。该模式检验相对原版的一致性。正式任务应替换为业务样本。
 2. 使用 `/health` 和 `/v1/completions`，要求 SSE 流、最终 usage.completion_tokens 和 [DONE]。TTFT 按首个非空文本块计，TPOT 按末块与首块间隔除以生成 token 数减一，单 token 记零。每次启动先预热。请求超时按失败计，错误输出拒绝计分。
 3. `rates` 默认 [0]，按固定 concurrency 闭环压测。正数列表按固定到达率回放，分母为计划发送窗口。派发延迟超过 max_lag_ms 的样本组无效。短测结果描述所测窗口，持续容量还需要长时间队列稳定性验证。可用 class_slo 按类别覆盖默认 slo，各类都需通过。
-4. `objective` 为 goodput_rps 或单一负载下的 p99_ttft_ms。后者内部取负值排名，原始报告保留毫秒。无达标配置时以最差类别达标率继续探索。max_trials 包括诊断、命中检查和终验，device_hours 按卡数折算本次搜索的墙钟截止时间。任务在阶段边界检查预算。
+4. `objective` 为 goodput_rps 或单一负载下的 p99_ttft_ms。后者内部取负值排名，原始报告保留毫秒。无达标配置时以最差类别达标率继续探索。max_trials 包括诊断、张量采集、命中检查、修复试验和终验，device_hours 按卡数折算本次搜索的墙钟截止时间。任务在阶段边界检查预算。
 5. `optimize` 只将开发集改善的版本作为下一轮的父版本。可交替积累参数和源码改动，最终在全新副本上重建。纯调参候选可独立晋升，通过时只导出参数。
 6. 在新副本重放完整补丁，用留出集交错复测候选与最佳调参版本。默认 3 对，每对相对改善均需超过 min_gain（默认 0.03），或每对都从未达标变为达标。没有开发集优胜候选时，只按 holdout_pairs 次数验证回退版本。此规则是保守筛选，未估计统计置信区间。没有可用版本时 chosen 为空。
 

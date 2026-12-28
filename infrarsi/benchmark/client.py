@@ -56,8 +56,16 @@ def complete(port, model, item, timeout):
             raise ValueError("Empty stream or missing completion_tokens")
         if "expected" not in item:
             return {"output": "".join(chunks), "tokens": tokens}
+        output = "".join(chunks)
+        correct = output == item["expected"] and tokens == item["tokens"]
+        mismatch = {}
+        if not correct:
+            offset = next((i for i, (a, b) in enumerate(zip(output, item["expected"])) if a != b),
+                          min(len(output), len(item["expected"])))
+            mismatch = {"mismatch": {"first_diff_char": offset, "actual_tokens": tokens,
+                                     "expected_tokens": item["tokens"]}}
         return {
-            "correct": "".join(chunks) == item["expected"] and tokens == item["tokens"],
+            "correct": correct, **mismatch,
             "tokens": tokens, "ttft_ms": 1000 * (first - start),
             "tpot_ms": 1000 * (last - first) / max(tokens - 1, 1),
             "latency_ms": 1000 * (time.monotonic() - start),

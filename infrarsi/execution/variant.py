@@ -12,6 +12,10 @@ class Variant:
     patch: str = ""
     sites: frozenset = frozenset()
 
+    actions: frozenset = frozenset({"config"})
+    kernel_sites: tuple = ()
+    tensor_checked: bool = False
+
     @property
     def identity(self):
         return digest([self.params, digest(self.patch)])

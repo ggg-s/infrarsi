@@ -1,13 +1,14 @@
 """Select development candidates without access to holdout scores."""
+import sys
+
 from ..analysis import forecast
 from ..execution.variant import Variant
 from ..journal import write
-from . import candidates, diagnostics
+from . import diagnostics, repairs
 
 
 def search(executor, base, baseline, manifest, plan, hints):
     task = executor.workload.task
-    settings = task["agent"]
     history = list(baseline.history)
     seen = {row["variant"] for row in history}
     best = baseline.best
@@ -15,7 +16,7 @@ def search(executor, base, baseline, manifest, plan, hints):
     last_failure = None
     adaptive = plan["diagnostics"]["mode"] == "adaptive"
     for index in range(plan["requested_rounds"]):
-        if executor.log.step + (1 if adaptive else 3) + plan["reserved"] > plan["max_trials"]:
+        if executor.log.spent + (1 if adaptive else 3) + plan["reserved"] > plan["max_trials"]:
             break
         directory = executor.log.out / f"proposal-{index}"
         directory.mkdir(exist_ok=True)
@@ -29,19 +30,13 @@ def search(executor, base, baseline, manifest, plan, hints):
                 if adaptive:
                     history.append({"proposal": proposal, "stopped": True})
                 break
-            child, edits = candidates.materialize(base, parent, proposal, context, directory, index,
-                                                  settings["mode"] == "offline")
-            if child.identity in seen:
-                raise ValueError("Duplicate parameter and patch combination")
-            seen.add(child.identity)
-            comparison = []
-            if edits:
-                action = proposal.get("action", "scheduler")
-                comparison = candidates.validate(executor, child, action, edits, profile,
-                                                 directory, index)
-            trial = executor.run(child, "candidate")
+            child, item = repairs.run(executor, base, parent, proposal, profile, context,
+                                      directory, index, seen, plan)
             last_failure = None
-            item = {"proposal": proposal, "result": trial, "comparison": comparison}
+            if item.get("stopped"):
+                history.append(item)
+                break
+            trial, proposal = item["result"], item["proposal"]
             if adaptive:
                 item["forecast"] = forecast.compare(best, trial, proposal, context)
                 write(directory / "forecast.json", item["forecast"])
@@ -52,6 +47,9 @@ def search(executor, base, baseline, manifest, plan, hints):
             last_failure = str(exc)
             history.append({"rejected": last_failure, "proposal": proposal})
             write(directory / "rejection.json", history[-1])
+        finally:
+            if task["agent"]["mode"] == "exchange" and sys.exc_info()[0] is None:
+                write(directory / "done.json", {"complete": True})
     if last_failure and not any("result" in item for item in history):
         raise RuntimeError(f"Agent did not complete an experiment: {last_failure}")
     return parent, best, history

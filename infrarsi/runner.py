@@ -23,16 +23,21 @@ def snapshot(target, root):
             "__pycache__", "*.pyc", ".git", ".venv"))
 
 
-def check_candidate(target, root, check, directory, deadline):
+def check_candidate(target, root, check, directory, deadline, params=None, logits=None):
     """Only a task owner can configure the verifier. Agent output never becomes argv."""
     script = (target.root / check).resolve()
     timeout = min(target.options.get("check_timeout_s", 120), deadline - time.monotonic())
     if timeout <= 0:
         raise TimeoutError("No time remaining for candidate checks")
+    env = target.env([root])
+    env.update(INFRARSI_MODEL=target.model, INFRARSI_BACKEND=target.backend,
+               INFRARSI_ENGINE=target.engine, INFRARSI_PARAMS=json.dumps(params or {}))
+    if logits is not None:
+        env["INFRARSI_LOGITS"] = str(logits)
     with (directory / "check.log").open("w") as output:
         try:
             proc = subprocess.run([target.python, "-B", str(script)], cwd=root,
-                                  env=target.env([root]), timeout=timeout,
+                                  env=env, timeout=timeout,
                                   stdout=output, stderr=subprocess.STDOUT)
         except subprocess.TimeoutExpired as exc:
             raise ValueError("Candidate check timed out") from exc
@@ -122,8 +127,10 @@ def capture(target, port, directory, deadline, probe=None):
 
 
 @contextmanager
-def serve(target, root, params, directory, deadline, events=None, traces=None, probe=None):
+def serve(target, root, params, directory, deadline, events=None, traces=None, probe=None,
+          capture_env=None):
     env = target.env([root])
+    env.update(capture_env or {})
     if events:
         events.mkdir()
         env["INFRARSI_EVENTS"] = str(events)

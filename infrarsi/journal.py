@@ -52,6 +52,7 @@ class Journal:
     def __init__(self, out, db):
         self.out, self.db = out, db
         self.step = 0
+        self.spent = 0
         self.attempts = db.execute("SELECT count(*) FROM trials").fetchone()[0]
 
     def get(self, key):
@@ -71,10 +72,12 @@ class Journal:
             if old[1] != key:
                 raise ValueError(f"Replay diverged at step {self.step}")
             if old[2]:
+                self.spent = old[0]
                 return old[0], json.loads(old[2])
         if self.attempts >= limit or time.time() >= self.deadline:
             raise RuntimeError("Experiment budget exhausted")
         self.attempts += 1
+        self.spent = self.attempts
         with self.db:
             self.db.execute("INSERT INTO trials VALUES (?,?,?,?,NULL)",
                             (self.attempts, self.step, key, time.time()))

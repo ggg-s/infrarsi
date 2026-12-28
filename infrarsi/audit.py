@@ -31,6 +31,13 @@ def verify(out):
         trial = json.loads(data)
         path = out / f"{i:03d}-{trial['label']}"
         require(trial == read(path / "result.json"), f"Trial {i} changed")
+        if "correctness" in report["plan"]:
+            if "verification" in trial:
+                require(trial["verification"] == read(path / "verification.json"),
+                        f"Changed verification in trial {i}")
+            if "score" in trial:
+                require(trial.get("verification", {}).get("passed") is True,
+                        f"Unverified score in trial {i}")
         if "reports" not in trial:
             continue
         summaries = []

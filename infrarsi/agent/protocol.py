@@ -52,6 +52,16 @@ and conditional gain separately. Check A/A variation and min_gain. Use work shar
 to screen small opportunities. Do not equate device savings with objective gain.
 Avoid tiny isolated edits unless a credible SLO threshold effect or other measured
 amplification justifies them. Never infer bandwidth saturation from kernel names.
+All proposals must preserve token IDs, scores, numerical accuracy and concurrent
+request isolation. A kernel edit needs a replayable tensor function or a trusted
+script. Choose kernel for sites eligible as both scheduler and kernel. A tensor
+replay costs an additional trial beyond hit check and candidate scoring.
+Never change verification, thresholds, reference, tests, or request handling.
+If repair is present, diagnose the failed proposal against repair.failures. Include
+"root_cause" explaining the likely cause and how the correction addresses it.
+Return a COMPLETE replacement proposal against the ORIGINAL parent (the failed
+edits were discarded), same action and source_probe, respecting the above format.
+Do not request probes during repair. If no safe repair exists, return stop.
 """
 
 

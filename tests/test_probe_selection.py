@@ -30,7 +30,7 @@ class ProbeSelection(unittest.TestCase):
         site = package + "/ops.py:dispatch"
         target.sites = [site]
         (base / package / "ops.py").write_text("def dispatch(x):\n    return x + 0\n")
-        log = Mock(out=out, step=2)
+        log = Mock(out=out, step=2, spent=2)
         log.get.return_value = None
         workload = SimpleNamespace(task=task, deadline=time.monotonic() + 30)
         events = []
@@ -65,9 +65,11 @@ class ProbeSelection(unittest.TestCase):
                 "reports": [{"rate": r, "passed": r == 5, "p99_ttft_ms": 20,
                              "p99_tpot_ms": 10 * r, "classes": {}} for r in task["rates"]]}
         executor = SimpleNamespace(log=log, workload=workload, target=target, run=run)
-        with patch.object(agent, "codex", side_effect=decide):
+        with patch.object(agent, "codex", side_effect=decide), \
+                patch("infrarsi.correctness.replay.verify") as verify:
             child, _, _ = search(executor, base, Baseline(best, [best], {}), {"runtime": {}},
                                  planning.plan(task, target, True), [])
+        verify.assert_called_once()
         self.assertIn("return x", child.patch)
         self.assertEqual(events, [("observe", "operators", 10), ("observe", "runtime", 5),
                                   ("hit-check", "operators", 10), ("candidate", None, None)])

@@ -83,6 +83,10 @@ class Loop:
                            experience=experience.record(scope, history, verdict, best["trial"],
                                                         fingerprint))
             summary["forecasts"] = [row["forecast"] for row in history if "forecast" in row]
+            summary["repairs"] = [{"trial": row.get("result", {}).get("trial"),
+                                   "failures": row["failures"],
+                                   "root_cause": row["proposal"].get("root_cause")}
+                                  for row in history if row.get("failures")]
             if history[-1].get("stopped"):
                 summary["stop_reason"] = history[-1]["proposal"]["stop"]
             chosen = {"candidate": best, "tuned": tuned, None: None}[verdict["chosen"]]
