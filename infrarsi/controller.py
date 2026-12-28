@@ -184,6 +184,9 @@ class Loop:
                 last_failure = profile["error"]
                 break
             evidence = {"engine": self.target.engine, "backend": self.target.backend,
+                        "load": {"rates": self.rates, "concurrency": self.task.get("concurrency", 8),
+                                 "repeat": self.task.get("repeat", 1)},
+                        "class_slo": self.task.get("class_slo", {}),
                         "search_space": {k: list(dict.fromkeys([self.target.base[k], *vs]))
                                          for k, vs in self.target.search.items()},
                         **{k: profile[k] for k in ("kernels", "device_ms", "mapped_device_fraction",

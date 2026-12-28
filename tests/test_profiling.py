@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from infrarsi import agent, runner, traces
+from infrarsi import agent, relay, runner, traces
 from infrarsi.adapters import Target, read_task
 from infrarsi.controller import Loop
 
@@ -87,6 +87,18 @@ class TraceTests(unittest.TestCase):
 
 
 class DecisionTests(unittest.TestCase):
+    def test_exchange_relay(self):
+        proposal = {"action": "stop", "stop": "no evidence"}
+        with patch.object(relay.subprocess, "run") as run, patch.object(
+                relay, "codex", return_value=proposal) as decide:
+            run.return_value.stdout = '{"engine":"sglang"}'
+            self.assertEqual(relay.relay("worker", "/tmp/proposal 0"), proposal)
+            self.assertEqual(decide.call_args.args[2], {"engine": "sglang"})
+            self.assertEqual(json.loads(run.call_args.kwargs["input"]), proposal)
+            self.assertIn("BatchMode=yes", run.call_args.args[0])
+        with self.assertRaises(ValueError):
+            relay.relay("-bad", "/tmp/p")
+
     def test_denied_config(self):
         for value in (False, -1, 2, "1"):
             with self.assertRaises(ValueError):

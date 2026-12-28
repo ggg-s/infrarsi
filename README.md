@@ -21,6 +21,8 @@ CPU 示例使用双词模型、真实 HTTP 流式请求和确定性规则。先�
 
 复制 [examples/engines.json](examples/engines.json) 并按目标机调整路径。文件中的 Qwen3.5-4B 模型路径和设备 ID 都是示例。用 `--target` 选择当前节点支持的组合，可重复指定。省略时依次尝试全部目标，任何组合发生执行错误都会返回非零退出码。
 
+单卡 vLLM 的短测配置见 [examples/qwen35-4b.json](examples/qwen35-4b.json)。它使用文本模式、2048 上下文、4 并发和 eager 执行，便于跟踪混合注意力的调用路径。每组只有 4 个请求，仅供打通流程。评估业务性能前应扩大请求规模、使用真实长度分布并复测实际部署的图模式。使用 wheel 时，将 package 改成目标环境下 site-packages/vllm 的绝对路径。
+
 ```sh
 python3 -m infrarsi probe examples/engines.json --static --target sglang-cuda --target vllm-cuda
 python3 -m infrarsi probe examples/engines.json --target sglang-ascend
@@ -67,6 +69,12 @@ python3 -m infrarsi optimize examples/cpu.json --agent codex
 
 ```sh
 python3 -m infrarsi decide request.json --out response.json
+```
+
+若已配置免交互的 SSH 登录，也可在工作站启动一次性转发，自动等候指定轮次的请求、调用本地 Codex 并写回候选。只连接可信的实验机，不把 Codex 凭据复制到工作节点。每轮启动一次，使用新的提案目录。可用 `--port`、`--control-path` 复用现有连接。
+
+```sh
+python3 -m infrarsi.relay gpu-lab /experiments/run/vllm-cuda/proposal-0
 ```
 
 ## 如何评测和晋升

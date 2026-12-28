@@ -124,6 +124,7 @@ def summarize(observation, task):
                          and errors / len(group) <= limits.get("error_rate_max", 0)}
     window = len(rows) / observation["rate"] if observation["rate"] else observation["elapsed_s"]
     times = sorted(r["ttft_ms"] for r in rows if "ttft_ms" in r)
+    token_times = sorted(r["tpot_ms"] for r in rows if "tpot_ms" in r and r.get("tokens", 2) > 1)
     lag = max(r["lag_ms"] for r in rows)
     quality = all(r.get("correct", True) for r in rows)
     valid = bool(times) and lag <= task.get("max_lag_ms", 100)
@@ -133,6 +134,7 @@ def summarize(observation, task):
         "max_lag_ms": lag, "rate": observation["rate"],
         "goodput_rps": total_good / window,
         "p99_ttft_ms": times[math.ceil(.99 * len(times)) - 1] if times else None,
+        "p99_tpot_ms": token_times[math.ceil(.99 * len(token_times)) - 1] if token_times else None,
         "elapsed_s": observation["elapsed_s"],
     }
 

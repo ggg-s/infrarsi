@@ -1,5 +1,6 @@
 """Runs in the target interpreter before starting a server."""
 import importlib.util
+from importlib import metadata
 import json
 from pathlib import Path
 import sys
@@ -14,7 +15,12 @@ def main():
             raise RuntimeError(f"Cannot resolve {package}")
         imports[package] = str(Path(spec.origin).parent)
 
-    result = {"python": sys.version.split()[0], "imports": imports}
+    result = {"python": sys.version.split()[0], "imports": imports, "distributions": {}}
+    for name in packages:
+        try:
+            result["distributions"][name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            pass  # A source checkout may have no installed distribution metadata.
     if backend != "cpu":
         import torch
 

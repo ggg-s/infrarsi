@@ -1,0 +1,77 @@
+{
+  "model": "/models/Qwen3.5-4B",
+  "targets": {
+    "vllm-cuda": {
+      "engine": "vllm",
+      "backend": "cuda",
+      "devices": [
+        0
+      ],
+      "package": "../../vllm/vllm",
+      "parameters": {
+        "max-num-seqs": 8,
+        "max-num-batched-tokens": 2048,
+        "enable-chunked-prefill": true,
+        "max-model-len": 2048,
+        "enforce-eager": true,
+        "gpu-memory-utilization": 0.78,
+        "language-model-only": true
+      },
+      "search": {
+        "max-num-seqs": [
+          2,
+          4,
+          16
+        ],
+        "max-num-batched-tokens": [
+          512,
+          1024,
+          4096
+        ]
+      }
+    }
+  },
+  "dev": [
+    {
+      "class": "short",
+      "prompt": "The capital of France is",
+      "tokens": 8
+    },
+    {
+      "class": "long",
+      "prompt": "Describe how a transformer uses attention to associate words across different sentences. Start with an example.",
+      "tokens": 12
+    }
+  ],
+  "holdout": [
+    {
+      "class": "short",
+      "prompt": "The capital of Japan is",
+      "tokens": 8
+    },
+    {
+      "class": "long",
+      "prompt": "Discuss the main differences between heapsort and mergesort with a worked example.",
+      "tokens": 12
+    }
+  ],
+  "repeat": 2,
+  "concurrency": 4,
+  "slo": {
+    "ttft_ms": 800,
+    "tpot_ms": 50,
+    "attainment": 0.99
+  },
+  "objective": "goodput_rps",
+  "agent": {
+    "mode": "codex",
+    "rounds": 1
+  },
+  "budget_per_target": {
+    "device_hours": 24,
+    "config_trials": 1,
+    "max_trials": 24
+  },
+  "holdout_pairs": 2,
+  "timeout_s": 180
+}

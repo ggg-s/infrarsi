@@ -167,6 +167,7 @@ def serve(target, root, params, directory, deadline, events=None, traces=None):
     (directory / "command.json").write_text(json.dumps(command))
     startup = min(deadline, time.monotonic() + target.options.get("startup_s", 900))
     with (directory / "server.log").open("w") as log:
+        launched = time.monotonic()
         proc = subprocess.Popen(command, cwd=root, env=env, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -174,6 +175,8 @@ def serve(target, root, params, directory, deadline, events=None, traces=None):
                 if proc.poll() is not None:
                     raise RuntimeError(f"Server exited ({proc.returncode}), see {directory}/server.log")
                 if ready(port):
+                    (directory / "startup.json").write_text(json.dumps(
+                        {"ready_s": time.monotonic() - launched}))
                     yield port
                     return
                 time.sleep(.04 if target.cpu else 1)

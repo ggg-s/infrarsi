@@ -32,7 +32,7 @@ def main():
     if args.static and args.action != "probe":
         parser.error("--static only applies to probe")
     task = read_task(args.task)
-    if args.agent:
+    if args.agent and args.agent != task.get("agent", {}).get("mode"):
         task["agent"] = {"mode": args.agent, "rounds": task.get("agent", {}).get("rounds", 2)}
     out = (args.out or Path("runs") / datetime.now().strftime("%Y%m%d-%H%M%S-%f")).resolve()
     failures = 0
