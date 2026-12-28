@@ -126,6 +126,12 @@ class Loop:
             if not all(row.get("correct") for row in observed["rows"]):
                 raise ValueError("Concurrent warmup failed")
 
+    def check_reference(self, port):
+        for rate in self.rates:
+            control = benchmark.measure(port, self.task, "holdout", rate, self.deadline)
+            if not all(r.get("correct") for r in control["rows"]):
+                raise ValueError("Original engine failed holdout reproducibility")
+
     def trial(self, root, params, label, split="dev", profile=False, rate=None):
         self.count += 1
         variant = self.variants[root]
@@ -173,6 +179,13 @@ class Loop:
                 result["profile"] = runner.profile_summary(events)
                 if not result["profile"]:
                     raise ValueError("No configured source site was executed")
+            elif label == "precheck":
+                # Match the final verifier's request history exactly. A control that first
+                # scored development traffic can see a different cache and batch layout.
+                with runner.serve(self.target, root, params, directory, self.deadline) as port:
+                    self.warmup(port, directory)
+                    self.check_reference(port)
+                result["reproducible"] = True
             else:
                 reports = []
                 with runner.serve(self.target, root, params, directory, self.deadline) as port:
@@ -184,10 +197,7 @@ class Loop:
                     if label == "control":
                         # Check reproducibility before proposing anything. The agent never
                         # receives holdout samples or per-request control observations.
-                        for rate in self.rates:
-                            control = benchmark.measure(port, self.task, "holdout", rate, self.deadline)
-                            if not all(r.get("correct") for r in control["rows"]):
-                                raise ValueError("Original engine failed holdout reproducibility")
+                        self.check_reference(port)
                 result["reports"] = reports
                 result["score"] = benchmark.score(reports, self.objective)
         except (ValueError, RuntimeError, OSError, SyntaxError) as exc:
@@ -195,11 +205,16 @@ class Loop:
         result["device_seconds"] = (time.monotonic() - start) * max(len(self.target.devices), 1)
         write(directory / "result.json", result)
         self.log.commit(result)
-        print(f"{directory.name} {result.get('error', result.get('score', 'profile'))}", flush=True)
+        print(f"{directory.name} {result.get('error', result.get('score', 'ok'))}", flush=True)
         return result
 
     def tune(self, base, optimize):
         winner = None
+        if self.plan["holdout_precheck"]:
+            precheck = self.trial(base, self.target.base, "precheck", split="holdout")
+            if not precheck.get("reproducible"):
+                write(self.out / "calibration.json", {"valid": False, "failed_trials": [precheck["trial"]]})
+                raise RuntimeError("Original engine failed fresh-process holdout precheck")
         for i, params in enumerate(self.target.configurations()):
             if i >= self.plan["configurations"]:
                 break

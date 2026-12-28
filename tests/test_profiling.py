@@ -140,6 +140,7 @@ class DecisionTests(unittest.TestCase):
             out = Path(tmp) / "experiment"
             result = Loop(task, Target(task, "cpu"), out).run(True)
             self.assertTrue(result["verdict"]["accepted"])
-            self.assertEqual(len(list(out.glob("*/warmup-0.json"))), 7)
+            self.assertEqual(len(list(out.glob("*/warmup-0.json"))), 8)
+            self.assertTrue((out / "001-precheck/result.json").is_file())
             self.assertIn("--flush-ms 0", (out / "launch.sh").read_text())
             self.assertFalse((out / "accepted.patch").exists())

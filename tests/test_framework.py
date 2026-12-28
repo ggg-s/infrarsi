@@ -47,6 +47,17 @@ class FrameworkTests(unittest.TestCase):
         self.assertFalse(json.loads((self.out / "calibration.json").read_text())["valid"])
         self.assertFalse((self.out / "launch.sh").exists())
 
+    def test_concurrent_precheck_first_and_hidden(self):
+        self.task["reference_mode"] = "concurrent"
+        self.task["holdout"][0]["expected"] = "incorrect"
+        with patch.object(agent, "propose") as propose, self.assertRaisesRegex(
+                RuntimeError, "fresh-process holdout precheck"):
+            self.loop().run(True)
+        propose.assert_not_called()
+        self.assertFalse(list(self.out.glob("*-control")))
+        result = (self.out / "001-precheck/result.json").read_text()
+        self.assertNotIn("another fox", result)
+
     def test_resume_partial_attempt_and_audit(self):
         # Interrupt after the proposal and hit test, during an already charged trial.
         original = runner.serve
