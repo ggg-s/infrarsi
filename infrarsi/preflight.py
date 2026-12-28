@@ -1,0 +1,44 @@
+"""Runs in the target interpreter before starting a server."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+
+
+def main():
+    engine, backend, count, *packages = sys.argv[1:]
+    imports = {}
+    for package in packages:
+        spec = importlib.util.find_spec(package)
+        if not spec or not spec.origin:
+            raise RuntimeError(f"Cannot resolve {package}")
+        imports[package] = str(Path(spec.origin).parent)
+
+    result = {"python": sys.version.split()[0], "imports": imports}
+    if backend != "cpu":
+        import torch
+
+        result["torch"] = torch.__version__
+        if backend == "ascend":
+            import torch_npu
+
+            result["torch_npu"] = torch_npu.__version__
+            device = torch.npu
+        else:
+            device = torch.cuda
+            result["cuda"] = torch.version.cuda
+        if not device.is_available() or device.device_count() < int(count):
+            raise RuntimeError(f"Insufficient visible {backend} devices")
+        result["devices"] = [device.get_device_name(i) for i in range(int(count))]
+        if engine == "vllm":
+            from vllm.platforms import current_platform
+
+            result["platform"] = str(type(current_platform))
+            expected = "npu" if backend == "ascend" else "cuda"
+            if current_platform.device_type != expected:
+                raise RuntimeError(f"Incorrect vLLM platform: {current_platform}")
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

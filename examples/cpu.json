@@ -1,0 +1,24 @@
+{
+  "model": "toy-bigram",
+  "targets": {
+    "cpu": {
+      "engine": "cpu_engine", "backend": "cpu", "package": "cpu_engine",
+      "sites": ["cpu_engine/model.py:next_token"],
+      "parameters": {"flush-ms": 3},
+      "search": {"flush-ms": [1, 0]}
+    }
+  },
+  "dev": [
+    {"prompt": "start a", "tokens": 6, "expected": " red fox runs past a red"},
+    {"prompt": "find blue", "tokens": 4, "expected": " bird flies past a"}
+  ],
+  "holdout": [
+    {"prompt": "another fox", "tokens": 5, "expected": " runs past a red fox"},
+    {"prompt": "one bird", "tokens": 6, "expected": " flies past a red fox runs"}
+  ],
+  "repeat": 6, "concurrency": 2,
+  "slo": {"ttft_ms": 500, "tpot_ms": 100, "attainment": 1},
+  "objective": "goodput_rps",
+  "agent": {"mode": "offline", "rounds": 2},
+  "budget_per_target": {"device_hours": 0.1, "max_trials": 16, "config_trials": 3}
+}

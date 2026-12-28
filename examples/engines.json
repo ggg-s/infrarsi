@@ -1,0 +1,55 @@
+{
+  "model": "/models/Qwen3.5-4B",
+  "targets": {
+    "sglang-cuda": {
+      "engine": "sglang", "backend": "cuda", "devices": [0],
+      "package": "../../sglang/python/sglang",
+      "parameters": {"max-running-requests": 32, "chunked-prefill-size": 4096},
+      "search": {"max-running-requests": [16, 64], "chunked-prefill-size": [2048, 8192]},
+      "sites": ["sglang/srt/managers/scheduler.py:Scheduler._get_new_batch_prefill_raw",
+                "sglang/srt/managers/schedule_policy.py:SchedulePolicy.prefill_token_budget"]
+    },
+    "vllm-cuda": {
+      "engine": "vllm", "backend": "cuda", "devices": [0],
+      "package": "../../vllm/vllm",
+      "parameters": {"max-num-seqs": 32, "max-num-batched-tokens": 4096,
+                     "enable-chunked-prefill": true},
+      "search": {"max-num-seqs": [16, 64], "max-num-batched-tokens": [2048, 8192]}
+    },
+    "sglang-ascend": {
+      "engine": "sglang", "backend": "ascend", "devices": [0],
+      "package": "../../sglang/python/sglang",
+      "parameters": {"max-running-requests": 32, "chunked-prefill-size": 4096},
+      "search": {"max-running-requests": [16, 64], "chunked-prefill-size": [2048, 8192]},
+      "sites": ["sglang/srt/managers/scheduler.py:Scheduler._get_new_batch_prefill_raw",
+                "sglang/srt/hardware_backend/npu/attention/ascend_backend.py:AscendAttnBackend.init_forward_metadata"]
+    },
+    "vllm-ascend": {
+      "engine": "vllm", "backend": "ascend", "devices": [0],
+      "package": "../../vllm/vllm",
+      "addon": "../../vllm-ascend/vllm_ascend",
+      "parameters": {"max-num-seqs": 32, "max-num-batched-tokens": 4096,
+                     "enable-chunked-prefill": true},
+      "search": {"max-num-seqs": [16, 64], "max-num-batched-tokens": [2048, 8192]},
+      "sites": ["vllm/v1/core/sched/scheduler.py:Scheduler.schedule",
+                "vllm_ascend/worker/worker.py:NPUWorker.execute_model"]
+    }
+  },
+  "dev": [
+    {"class": "short", "prompt": "The capital of France is", "tokens": 8},
+    {"class": "long", "prompt": "Describe how a transformer uses attention to associate words across different sentences. Start with an example.", "tokens": 32}
+  ],
+  "holdout": [
+    {"class": "short", "prompt": "The capital of Japan is", "tokens": 8},
+    {"class": "long", "prompt": "Discuss the main differences between heapsort and mergesort with a worked example.", "tokens": 32}
+  ],
+  "repeat": 8,
+  "concurrency": 4,
+  "slo": {"ttft_ms": 800, "tpot_ms": 50, "attainment": 0.99},
+  "objective": "goodput_rps",
+  "agent": {
+    "mode": "codex",
+    "rounds": 3
+  },
+  "budget_per_target": {"device_hours": 24, "config_trials": 1, "max_trials": 24}
+}

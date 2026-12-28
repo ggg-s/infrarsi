@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+runs/
+build/
+dist/
+.env
+.env.*
+*.safetensors
+*.trace.json*
+trace_view.json*
+*.local.json
+.DS_Store

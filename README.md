@@ -1,0 +1,88 @@
+# InfraRSI v0.2
+
+在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。目前实现单机内循环，项目路线和后续外循环见 [design.md](design.md)。
+
+## 本地运行
+
+使用 Linux 或 macOS、Python 3.9+ 和 Git，允许绑定本机回环端口。以下命令在仓库根目录执行。JSON 配置仅用标准库。YAML 配置可选安装 `python3 -m pip install -e '.[yaml]'`。
+
+```sh
+python3 -m infrarsi probe examples/cpu.json
+python3 -m infrarsi baseline examples/cpu.json
+python3 -m infrarsi optimize examples/cpu.json --out runs/example
+python3 -m unittest discover -s tests -v
+```
+
+指定的输出目录下每个目标使用独立子目录。已有目标目录拒绝覆盖。省略 `--out` 时使用时间戳。若通过验收，可用 `runs/example/cpu/launch.sh` 在本机 30000 端口复现所选版本。脚本依赖本次记录的源码路径、解释器、模型和补丁文件。
+
+CPU 示例使用双词模型、真实 HTTP 流式请求和确定性规则。先搜索输出刷新间隔，再按函数耗时和输入重复率选择纯函数，添加有界缓存。该规则仅面向示例里的无副作用函数。它用于验证闭环和重建流程，性能值不能外推到 GPU 或 NPU。单元测试中的本地 HTTP 模拟器另外验证模型返回 JSON 编辑指令的通路。
+
+## SGLang、vLLM 与昇腾
+
+复制 [examples/engines.json](examples/engines.json) 并按目标机调整路径。文件中的 Qwen3.5-4B 模型路径和设备 ID 都是示例。用 `--target` 选择当前节点支持的组合，可重复指定。省略时依次尝试全部目标，任何组合发生执行错误都会返回非零退出码。
+
+```sh
+python3 -m infrarsi probe examples/engines.json --static --target sglang-cuda --target vllm-cuda
+python3 -m infrarsi probe examples/engines.json --target sglang-ascend
+python3 -m infrarsi baseline examples/engines.json --target vllm-ascend
+python3 -m infrarsi optimize examples/engines.json --target vllm-ascend
+```
+
+| 配置项 | 说明 |
+| --- | --- |
+| `model` | 目标机上的绝对模型目录或引擎支持的模型 ID。存在本地 config.json 时提取主要层和分片相关参数 |
+| `package` | 指向包含 __init__.py 的实际 Python 包目录。相对路径以任务文件为准。SGLang 例为仓内 python/sglang，vLLM 例为仓内 vllm |
+| `addon` | vLLM 昇腾必填 vllm_ascend 包目录。SGLang 昇腾可额外指定 sgl_kernel_npu 包目录 |
+| `python` | 目标环境的解释器绝对路径，默认当前解释器。先安装匹配的框架、设备运行时、插件入口和已编译扩展，确保 Python 包可独立复制且依赖可见 |
+| `devices` | 物理卡 ID 列表。长度作为单机 TP，分别设置 CUDA_VISIBLE_DEVICES 或 ASCEND_RT_VISIBLE_DEVICES。按同机设备文件锁防止本工具的不同任务抢占 |
+| `parameters` / `search` | 固定启动参数及可调网格。键省略前导双横线。搜索维度需在 parameters 中有起始值。先单维后组合，受 config_trials 限制 |
+| `sites` | 优先观察的同步 Python 函数，格式为 包名/文件.py:类名.方法名。原生 trace 还会动态发现函数。手动设目标的 native_profile 为 false 时只在这些函数中插入主机探针，不能做设备归因 |
+| `agent` | 默认使用本机已登录的 codex CLI。mode 为 openai 时设置完整的 Chat Completions url、编程模型 model 和 rounds。鉴权可从 INFRARSI_AGENT_KEY 读取。此接口应独立于被测引擎 |
+
+`probe --static` 检查源码符号并展示命令。普通 `probe` 还会在目标解释器检查模块位置、PyTorch、可见设备和 vLLM 平台类型。它不会加载模型。硬件验收需在目标节点运行 baseline 和 optimize。若引擎使用非标准插件覆盖类，请更新 sites，零命中会停止该提案。
+
+## 关联 trace 和引擎源码
+
+诊断进程预热后，通过 `POST /start_profile` 和 `POST /stop_profile` 包围开发集请求。vLLM 传递 `--profiler-config`，vLLM-Ascend 依赖已注册的设备插件。SGLang 通过请求体传递活动和输出目录，SRT 昇腾后端将 GPU 活动映射到 NPU。可用目标的 `profile_activities` 覆盖该列表。昇腾默认等待最多 180 秒供后台生成各卡的 `trace_view.json`，可调 `trace_wait_s`。原生采集失败会记录错误，计分进程不启用 profiler。
+
+也可离线分析单个 Chrome JSON、gzip 文件或含多 rank 文件的目录。先确保配置中的包与采集版本一致。离线分析不执行任何候选。
+
+```sh
+python3 -m infrarsi analyze examples/engines.json --target sglang-cuda --trace /data/sglang/ --out runs/sg
+python3 -m infrarsi analyze examples/engines.json --target vllm-ascend --trace /data/trace_view.json
+```
+
+`analysis.json` 按文件隔离事件 ID。CUDA 优先关联 kernel 和 runtime 的 correlation，再尝试跨端 flow 和 External id。昇腾支持 async_npu、HostToDevice 流及调用栈。解析器在发起操作的线程中查找包含发起时刻的最内层已匹配引擎函数，按包路径、行号和函数名解析 AST。匹配不到的帧保存在 unmatched_frames。launch_site 可能只是外层包装，特别是图回放或源码版本不一致时。唯一同名的 Triton JIT 定义单列为 jit_site。mapped_device_fraction 是定位到引擎调用者或 JIT 的设备耗时占比。设备时间跨流、跨卡求和，主机耗时包含子调用，两者都不能直接当作端到端延迟。
+
+## Coding Agent
+
+真实引擎示例先测一个基线配置。增加 `budget_per_target.config_trials` 可让网格搜索先跑更多组合。每轮 Agent 比较模型结构、设备、SLO、开发集历史、调度函数、热点算子与 shape，在 `config`、`scheduler`、`kernel` 和 `stop` 之间决策。调参限于搜索空间，源码替换限于已观测的调度函数、设备调用者或唯一匹配的 Triton 函数。控制器检查候选能否再次命中，并用无探针进程测量。当前支持 Python 调度、分派和 Triton 函数体，未实现 CUDA C++、Ascend C 的构建与算子级数值验收。
+
+```sh
+codex login status
+python3 -m infrarsi optimize examples/cpu.json --agent codex
+```
+
+本机模式调用 `codex exec`，只读访问引擎快照并返回 JSON。若加速卡机器没有编程模型凭据，可将任务的 agent 设为 `{"mode":"exchange","timeout_s":600,"rounds":1}`。将本轮 `proposal-0/request.json` 安全复制到有 Codex 的工作站，执行下列命令。将结果原子移动到原提案目录的 `response.json`。这种模式只提供请求中的源码片段，超时会拒绝该轮。
+
+```sh
+python3 -m infrarsi decide request.json --out response.json
+```
+
+## 如何评测和晋升
+
+1. `dev` 和 `holdout` 各是一组不同的 prompt。tokens 为生成上限。手工提供 expected 时逐条核对精确文本与实际 token 数。省略 expected 时用各目标原版初始配置的贪心输出冻结参考，允许正常 EOS。该模式检验相对原版的一致性。正式任务应替换为业务样本。
+2. 使用 `/health` 和 `/v1/completions`，要求 SSE 流、最终 usage.completion_tokens 和 [DONE]。TTFT 按首个非空文本块计，TPOT 按末块与首块间隔除以生成 token 数减一，单 token 记零。每次启动先预热。请求超时按失败计，错误输出拒绝计分。
+3. `rates` 默认 [0]，按固定 concurrency 闭环压测。正数列表按固定到达率回放，分母为计划发送窗口。派发延迟超过 max_lag_ms 的样本组无效。短测结果描述所测窗口，持续容量还需要长时间队列稳定性验证。可用 class_slo 按类别覆盖默认 slo，各类都需通过。
+4. `objective` 为 goodput_rps 或单一负载下的 p99_ttft_ms。后者内部取负值排名，原始报告保留毫秒。无达标配置时以最差类别达标率继续探索。max_trials 包括诊断、命中检查和终验，device_hours 按卡数折算本次搜索的墙钟截止时间。任务在阶段边界检查预算。
+5. `optimize` 只将开发集改善的版本作为下一轮的父版本。可交替积累参数和源码改动，最终在全新副本上重建。纯调参候选可独立晋升，通过时只导出参数。
+6. 在新副本重放完整补丁，用留出集交错复测候选与最佳调参版本。默认 3 对，每对相对改善均需超过 min_gain（默认 0.03），或每对都从未达标变为达标。此规则是保守筛选，未估计统计置信区间。两边都不合格时 chosen 为空。
+
+**执行边界**　编程模型会收到限定源码和开发阶段的证据，使用获准处理这些内容的模型地址。源码副本隔离文件修改，候选 Python 代码仍会以运行用户的权限执行。真机运行应使用独立实验容器和最小权限环境。参考输出保存在任务目录，原始引擎仓库由调用者维护。
+
+## 产物
+
+- `report.json`、`history.sqlite` 记录基线、最佳参数、开发结果、逐对终验和耗时。
+- `manifest.json`、`task.json` 记录源码版本、包路径、设备和冻结的参考输出。
+- 每次测量目录含启动命令、服务日志、请求记录或插桩事件。每次提案目录含证据、编辑指令及补丁或拒绝原因。
+- `candidate.patch` 是送交留出复测的差异。仅通过的源码版本生成 `accepted.patch`。补丁以包的父目录为根。多包目标使用统一临时目录，`launch.sh` 会自动重建。没有可行版本时不生成启动脚本。
