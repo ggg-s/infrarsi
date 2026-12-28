@@ -1,6 +1,6 @@
-# InfraRSI v0.5.0
+# InfraRSI v0.6.0
 
-[正确性验证与自主修复](docs/correctness.md) · [主动诊断与收益预测](docs/diagnostics.md) · [代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
+[引擎状态与算子验证](docs/native-verification.md) · [正确性验证与自主修复](docs/correctness.md) · [主动诊断与收益预测](docs/diagnostics.md) · [代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
 
 在指定引擎的临时 Python 包副本上进行流式评测、参数搜索、函数级诊断、Agent 源码修改和留出复测。运行入口为 `python3 -m infrarsi`。单机实验支持恢复和离线复核，可提取跨任务经验。
 
@@ -65,6 +65,17 @@ python3 -m infrarsi optimize examples/engines.json --target vllm-ascend
 每次候选修改后，控制器按累计改动选择验证。修改参数后逐请求核对原版输出并反序重放，修改调度后还要验证断开请求后的恢复和混合并发，修改 Kernel 后默认采集原版张量并在候选代码上独立回放。任何必要检查失败都不会产生性能得分。真实引擎需支持 /v1/completions 的 return_token_ids 和 logprobs。完整词表验证可通过 checks.model 接入。
 
 开发集检查失败时，编程 Agent 默认可分析并修复一次。它必须从原父版本重新提交完整方案，随后重跑验证。失败明细记录在 proposal-N/failure.json，修复记录在 repair-M 子目录。留出集终验不向 Agent 反馈。详见[验证策略、阈值与运行限制](docs/correctness.md)。
+
+## 调度状态和专用算子验证
+
+通过 check-state 单独验证调度状态。SGLang 检查请求池、缓存写入和释放，vLLM 检查派发集合、预算、共享块引用和释放。昇腾路径额外检查 NPUWorker 或 AscendAttnBackend 派发数据。受支持的 Kernel 回放会同时检查来自原版的张量和独立的 FP64 算式。覆盖入口与使用限制见[引擎验证指南](docs/native-verification.md)。
+
+```sh
+python3 -m infrarsi check-state examples/engines.json --target vllm-cuda --out runs/state
+python3 -m infrarsi optimize examples/qwen35-4b-source.json --out runs/source
+```
+
+[源码实验示例](examples/qwen35-4b-source.json) 固定参数并允许 Agent 提出探索性源码实验。仅通过独立验收的候选可以晋升。查看 [Qwen3.5-4B 在 RTX 4090 D 上的实测](docs/experiments/qwen35-4b-4090d.md)，了解一次局部 Kernel 加速未通过服务吞吐验收的案例。
 
 ## 主动诊断
 

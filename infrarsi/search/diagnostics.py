@@ -74,6 +74,8 @@ def diagnose(executor, parent, best, history, calibration, manifest, plan, hints
         proposal = decide(executor.log, f"{key}-decision-{step}", task["agent"], parent,
                           context, folder, executor.workload.deadline)
         forecast.validate(proposal, observations, context["objective"])
+        if context.get("source_experiment") and proposal["action"] == "config":
+            raise ValueError("This experiment requires a source change or stop")
         if proposal["action"] != "probe":
             if proposal["action"] in ("scheduler", "kernel"):
                 profile = next(o for o in observations if o["id"] == proposal["source_probe"])

@@ -8,12 +8,13 @@ import tempfile
 from . import agent, traces, experience, audit
 from .adapters import Target, read_task
 from .controller import Loop
+from .execution import state
 from .journal import write
 
 
 def main():
     parser = argparse.ArgumentParser(prog="infrarsi", description="Run local InfraRSI experiments")
-    parser.add_argument("action", choices=["probe", "plan", "baseline", "optimize", "analyze",
+    parser.add_argument("action", choices=["probe", "plan", "check-state", "baseline", "optimize", "analyze",
                                             "decide", "learn", "verify"])
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("task")
@@ -52,7 +53,9 @@ def main():
         parser.error("--static only applies to probe")
     task = read_task(args.task)
     if args.agent and args.agent != task.get("agent", {}).get("mode"):
-        task["agent"] = {"mode": args.agent, "rounds": task.get("agent", {}).get("rounds", 2)}
+        old = task.get("agent", {})
+        task["agent"] = {"mode": args.agent, "rounds": old.get("rounds", 2),
+                         "source_experiment": old.get("source_experiment", False)}
     out = (args.out or Path("runs") / datetime.now().strftime("%Y%m%d-%H%M%S-%f")).resolve()
     failures = 0
     for name in args.target or task["targets"]:
@@ -65,6 +68,10 @@ def main():
                 print(json.dumps(target.inspect(not args.static), indent=2))
             elif args.action == "plan":
                 print(json.dumps(Loop(task, target, dest).validate(True), indent=2))
+            elif args.action == "check-state":
+                Loop(task, target, dest).validate(False)
+                report = state.validate(target, task, dest)
+                print(name, json.dumps(report["scheduler_state"]))
             elif args.action == "analyze":
                 dest.mkdir(parents=True)
                 analysis = traces.analyze(args.trace, target.packages, target.sites)

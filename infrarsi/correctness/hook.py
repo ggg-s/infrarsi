@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 
 
-def capture(index):
+def capture(index, site):
+    from _infrarsi_contracts import encode
     def decorate(fn):
         @wraps(fn)
         def record(*args, **kwargs):
@@ -19,9 +20,9 @@ def capture(index):
                     continue
                 import torch
 
-                torch.save((args, kwargs), path / "inputs.pt")
+                torch.save(encode(site, fn, args, kwargs), path / "inputs.pt")
                 result = fn(*args, **kwargs)
-                torch.save((result, args, kwargs), path / "golden.pt")
+                torch.save((result, *encode(site, fn, args, kwargs)), path / "golden.pt")
                 (path / "complete").touch()
                 return result
             return fn(*args, **kwargs)

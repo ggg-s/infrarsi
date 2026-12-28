@@ -24,6 +24,20 @@ def verify(out):
     finally:
         db.close()
     require(len(attempts) == report["trials"], "Unexpected trial count")
+    tensor_variants = set()
+    for key, result in records.items():
+        if not key.startswith("tensor-"):
+            continue
+        parts = key[7:].split("-repair-")
+        location = out / f"proposal-{int(parts[0])}"
+        if len(parts) == 2:
+            location /= f"repair-{int(parts[1])}"
+        require(read(location / "tensor.json") == result, "Changed tensor comparison")
+        if result["passed"]:
+            raw = read(f"{result['capture_trial']:03d}-capture/result.json")
+            cases = [{"site": s["site"], "sample": s["sample"]} for s in result["samples"]]
+            require(cases and cases == raw["captures"], "Missing replay coverage")
+            tensor_variants.add(result["variant"])
     measured = {}
     for i, data in attempts:
         if not data:
@@ -38,6 +52,8 @@ def verify(out):
             if "score" in trial:
                 require(trial.get("verification", {}).get("passed") is True,
                         f"Unverified score in trial {i}")
+                if "tensor_replay" in trial["verification"]["checks"]:
+                    require(trial["variant"] in tensor_variants, "Missing kernel comparison")
         if "reports" not in trial:
             continue
         summaries = []

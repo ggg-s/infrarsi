@@ -15,7 +15,7 @@ def propose(settings, root, evidence, directory=None):
                          for site in observation.get("eligible", {}).get(action, [])))
                  for action in ("scheduler", "kernel")}
     context = {**evidence, "eligible": sites, "sources": {
-        site: source_context(root, site, 6000) for group in sites.values() for site in group
+        site: source_context(root, site, 16000 if evidence.get("source_experiment") else 6000) for group in sites.values() for site in group
     }}
     if mode == "codex":
         return codex(settings, root, context)

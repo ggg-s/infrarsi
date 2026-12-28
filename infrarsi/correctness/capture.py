@@ -5,6 +5,7 @@ import tempfile
 
 from .. import benchmark, runner
 from ..patches import locate
+from .contracts import family
 from . import generation, policy, Violation
 
 
@@ -19,7 +20,8 @@ def resolve(edits, observation, target):
             if len(launches) > 1:
                 raise Violation("capture", "ambiguous JIT caller, configure replay_sites")
             wrapper = next(iter(launches), site)
-        if wrapper.split("/")[0] not in target.packages or "." in wrapper.split(":")[-1]:
+        if wrapper.split("/")[0] not in target.packages or (
+                "." in wrapper.split(":")[-1] and family(wrapper) not in ("srt_rms", "ascend_rms")):
             raise Violation("capture", "requires a top-level tensor wrapper or trusted kernel script",
                             site=site)
         sites.append(wrapper)
@@ -28,11 +30,11 @@ def resolve(edits, observation, target):
 
 def instrument(root, sites):
     shutil.copyfile(Path(__file__).with_name("hook.py"), root / "_infrarsi_capture.py")
+    shutil.copyfile(Path(__file__).with_name("contracts.py"), root / "_infrarsi_contracts.py")
     for index, site in enumerate(sites):
         file, lines, node = locate(root, site)
-        if node.col_offset != 0:
-            raise Violation("capture", "expected a top-level Python function")
-        lines.insert(node.lineno - 1, f"@__import__('_infrarsi_capture').capture({index})\n")
+        hook = f"@__import__('_infrarsi_capture').capture({index}, {site!r})"
+        lines.insert(node.lineno - 1, " " * node.col_offset + hook + "\n")
         text = "".join(lines)
         compile(text, str(file), "exec")
         file.write_text(text)

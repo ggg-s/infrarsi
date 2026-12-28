@@ -14,7 +14,7 @@ def policy(task, target):
 
 
 def available(target):
-    probes = {"scheduler": "Instrument configured Python sites for host time, calls and queue peaks"}
+    probes = {"scheduler": "Instrument configured Python sites for host time, queue peaks and scheduler/KV invariants"}
     if not target.cpu:
         if getattr(target.adapter, "gauges", None):
             probes["runtime"] = "Sample /metrics for running, waiting and cache pressure. No source hits"

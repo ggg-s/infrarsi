@@ -57,6 +57,14 @@ request isolation. A kernel edit needs a replayable tensor function or a trusted
 script. Choose kernel for sites eligible as both scheduler and kernel. A tensor
 replay costs an additional trial beyond hit check and candidate scoring.
 Never change verification, thresholds, reference, tests, or request handling.
+When source_experiment is true the user wants an exploratory controlled code experiment.
+Obtain real profiling and inspect eligible code before deciding. Prefer to test one
+safe, measurable source-level optimization even if the estimated gain is below the
+promotion threshold. A low forecast is acceptable. Do not tune parameters. Stop if
+no defensible edit exists. Prefer a self-contained top-level tensor wrapper, its
+uniquely attributed JIT, or scheduler code. Do not edit broad module methods or
+__torch_function__. The harness replays actual inputs outside the engine, so avoid
+methods needing full model state. Only registered RMSNorm methods can be replayed.
 If repair is present, diagnose the failed proposal against repair.failures. Include
 "root_cause" explaining the likely cause and how the correction addresses it.
 Return a COMPLETE replacement proposal against the ORIGINAL parent (the failed

@@ -32,6 +32,14 @@ def compare(reference, actual, atol, rtol, original_inputs=None):
                 return
             if not (torch.isfinite(left).all() and torch.isfinite(right).all()):
                 raise Difference(path, "non-finite tensor")
+            if torch.equal(left, right):
+                return  # Immutable weights and unchanged cache rows need no FP64 workspace.
+            if left.numel() > (1 << 20):
+                axis = max(range(left.ndim), key=left.size)
+                for i, pair in enumerate(zip(left.chunk(2, axis), right.chunk(2, axis))):
+                    walk(*pair, f"{path}.part{i}")
+                metrics["tensors"] -= 2
+                return
             dtype = torch.complex128 if left.is_complex() else torch.float64
             a, b = left.to(dtype), right.to(dtype)
             delta = (a - b).abs()

@@ -5,6 +5,7 @@ import tempfile
 
 from .. import benchmark, runner, traces
 from .metrics import sample_metrics
+from ..correctness import state
 from ..correctness.generation import check_rows
 from ..journal import write
 
@@ -48,12 +49,14 @@ def measure_profile(target, variant, workload, directory, split, rate, probe=Non
         instrumented = Path(tmp) / "profile"
         shutil.copytree(variant.root, instrumented)
         runner.instrument(instrumented, target)
+        kinds = state.install(instrumented, target)
         with runner.serve(target, instrumented, variant.params, directory, deadline, events) as port:
             workload.warmup(port, directory)
             for file in events.glob("*.jsonl"):
                 file.unlink()
+            (events / "states").mkdir()
             measure(port)
     profile = runner.profile_summary(events)
     if not profile:
         raise ValueError("No configured source site was executed")
-    return {"profile": profile}
+    return {"profile": profile, "scheduler_state": state.summarize(events, kinds)}

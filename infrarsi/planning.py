@@ -37,6 +37,10 @@ def plan(task, target, optimize):
         if any(r["prompt"] in dev for r in benchmark.samples(task, "holdout")):
             raise ValueError("Holdout prompts must be disjoint")
         mode = task["agent"]["mode"]
+        if task["agent"].get("source_experiment") and (mode == "offline" or
+                task.get("diagnostics", {}).get("mode", "fixed" if target.cpu else "adaptive") != "adaptive"
+                or task.get("diagnostics", {}).get("max_probes", 2) == 0):
+            raise ValueError("Source experiments need an adaptive agent with a probe budget")
         if mode not in ("offline", "openai", "codex", "exchange") or (
                 mode == "offline" and not target.cpu):
             raise ValueError("Use codex, exchange or openai for real engines")

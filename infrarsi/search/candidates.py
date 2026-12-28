@@ -68,7 +68,19 @@ def preflight(executor, base, child, action, edits, profile, directory, index, c
     return child
 
 
+def extra_state(target, actions, action, profile):
+    if "scheduler" not in actions or target.engine not in ("sglang", "vllm"):
+        return False
+    return action == "config" or profile.get("probe") != "scheduler"
+
+
 def validate(executor, child, action, edits, profile, directory, index):
+    if extra_state(executor.target, child.actions, action, profile):
+        state = executor.run(child, "state-check", profile=True, rate=profile.get("profile_rate"),
+                             probe="scheduler")
+        check_state(state, directory)
+    if not edits:
+        return []
     check = executor.run(child, "hit-check", profile=True, rate=profile["profile_rate"],
                          probe=profile.get("probe"))
     if check.get("error"):
@@ -76,9 +88,20 @@ def validate(executor, child, action, edits, profile, directory, index):
         if failure:
             raise Violation(**failure)
         raise Violation("hit-check", "candidate failed to start or reproduce diagnostic output")
+    if (executor.target.engine in ("vllm", "sglang") and profile.get("probe") == "scheduler"):
+        check_state(check, directory)
     hits = agent.eligible({**check, "engine": executor.target.engine})
     if not edits.issubset(hits[action]):
         raise Violation("hit-check", "Edited function not reached")
     comparison = traces.compare(profile, check, edits)
     write(directory / "comparison.json", comparison)
     return comparison
+
+
+def check_state(result, directory):
+    if result.get("error") or not result.get("scheduler_state"):
+        failure = result.get("verification", {}).get("failure")
+        if failure:
+            raise Violation(**failure)
+        raise Violation("scheduler_state", "unable to verify native scheduler state")
+    write(directory / "state.json", result["scheduler_state"])

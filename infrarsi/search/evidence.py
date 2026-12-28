@@ -11,6 +11,7 @@ def build(task, target, manifest, best, profile, history, calibration, hints):
     trace_fields = ("opportunities", "kernels", "device_windows", "device_ms",
                      "mapped_device_fraction", "unmatched_frames", "semantics")
     return {
+        "source_experiment": bool(task["agent"].get("source_experiment", False)),
         "engine": target.engine,
         "backend": target.backend,
         "model": target.model,
