@@ -1,0 +1,106 @@
+{
+  "model": "/models/Qwen3.5-4B",
+  "targets": {
+    "vllm-cuda": {
+      "engine": "vllm",
+      "backend": "cuda",
+      "cache_triton_autotuning": true,
+      "devices": [
+        0
+      ],
+      "package": "../../vllm/vllm",
+      "parameters": {
+        "max-num-seqs": 8,
+        "max-num-batched-tokens": 2048,
+        "enable-chunked-prefill": true,
+        "max-model-len": 2048,
+        "execution-mode": "eager",
+        "gpu-memory-utilization": 0.78,
+        "language-model-only": true
+      },
+      "search": {
+        "max-num-seqs": [
+          4,
+          16
+        ],
+        "max-num-batched-tokens": [
+          512,
+          1024,
+          4096
+        ],
+        "execution-mode": [
+          "auto",
+          "compile-only",
+          "full-graph-only",
+          "decode-graph-only"
+        ]
+      }
+    }
+  },
+  "dev": [
+    {
+      "class": "short",
+      "prompt": "1, 2, 3, 4, 5, 6, 7, 8,",
+      "tokens": 12
+    },
+    {
+      "class": "long",
+      "prompt": "A, B, C, D, E, F, G, H,",
+      "tokens": 20
+    }
+  ],
+  "holdout": [
+    {
+      "class": "short",
+      "prompt": "11, 12, 13, 14, 15, 16, 17,",
+      "tokens": 12
+    },
+    {
+      "class": "long",
+      "prompt": "a, b, c, d, e, f, g, h,",
+      "tokens": 20
+    }
+  ],
+  "repeat": 4,
+  "warmup_rounds": 1,
+  "reference_mode": "concurrent",
+  "concurrency": 4,
+  "slo": {
+    "ttft_ms": 800,
+    "tpot_ms": 50,
+    "attainment": 0.99
+  },
+  "objective": "goodput_rps",
+  "correctness": {
+    "repairs": 1,
+    "top_k": 5,
+    "min_overlap": 0.8,
+    "logprob_atol": 0.05,
+    "kernel_mode": "replay",
+    "samples": 2,
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "diagnostics": {
+    "mode": "adaptive",
+    "max_probes": 3,
+    "gain_driven": true
+  },
+  "agent": {
+    "mode": "codex",
+    "rounds": 1,
+    "timeout_s": 1200
+  },
+  "budget_per_target": {
+    "device_hours": 2,
+    "config_trials": 1,
+    "max_trials": 32
+  },
+  "holdout_pairs": 6,
+  "timeout_s": 180,
+  "min_gain": 0.03,
+  "statistics": {
+    "windows": 5
+  },
+  "aa_repeats": 3
+}

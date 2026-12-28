@@ -2,6 +2,7 @@
 import time
 
 from .. import benchmark, runner
+from ..benchmark import reliability
 from ..correctness import gate, generation, logits, policy, Violation
 from ..journal import digest, write
 from .profiling import measure_profile
@@ -55,7 +56,6 @@ class TrialExecutor:
 
     def _measure(self, variant, directory, label, split, result):
         workload = self.workload
-        reports = []
         model_metrics = None
         if label != "precheck" and workload.task.get("checks", {}).get("model"):
             model_metrics = logits.verify(self, variant, directory, label, policy.settings(workload.task))
@@ -66,12 +66,18 @@ class TrialExecutor:
                 workload.check_reference(port)
                 result["reproducible"] = True
                 return
-            for index, rate in enumerate(workload.rates):
-                observed = benchmark.measure(port, workload.task, split, rate, workload.deadline)
-                write(directory / f"requests-{index}.json", observed)
-                count = len(workload.task[split]) * workload.task.get("repeat", 1)
-                generation.check_rows(observed["rows"], "generation", count)
-                reports.append(benchmark.summarize(observed, workload.task))
+            n = workload.task.get("statistics", {}).get("windows", 1)
+            windows = [[] for _ in workload.rates]
+            for w in range(n):
+                for index, rate in enumerate(workload.rates):
+                    observed = benchmark.measure(port, workload.task, split, rate, workload.deadline)
+                    write(directory / reliability.filename(index, w), observed)
+                    count = len(workload.task[split]) * workload.task.get("repeat", 1)
+                    generation.check_rows(observed["rows"], "generation", count)
+                    windows[index].append(benchmark.summarize(observed, workload.task))
+            reports = [reliability.aggregate(rows) for rows in windows]
+            if n > 1:
+                result["windows"] = windows
             if label == "control":
                 workload.check_reference(port)
             result["verification"] = gate.validate(self, port, variant, split, label)

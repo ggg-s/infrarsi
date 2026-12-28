@@ -1,6 +1,8 @@
 """Control calibration, paired acceptance and interpretation of observed metrics."""
 import statistics
 
+from .benchmark import reliability
+
 
 def calibration(trials, objective):
     failures = [r["trial"] for r in trials if "score" not in r or
@@ -10,11 +12,14 @@ def calibration(trials, objective):
     spread = None
     if values and statistics.median(values) > 0:
         spread = (max(values) - min(values)) / statistics.median(values)
-    return {"valid": not failures, "failed_trials": failures,
-            "objective": objective, "values": values, "relative_range": spread}
+    result = {"valid": not failures, "failed_trials": failures,
+              "objective": objective, "values": values, "relative_range": spread}
+    if values and not failures and all("windows" in r for r in trials):
+        result["processes"] = reliability.distribution(values)
+    return result
 
 
-def verdict(pairs, changed, threshold):
+def verdict(pairs, changed, threshold, strict=False):
     deltas = []
     reasons = []
     reference_ok = True
@@ -40,8 +45,16 @@ def verdict(pairs, changed, threshold):
             reasons.append("inconsistent_reference_feasibility")
         elif min(deltas) <= threshold:
             reasons.append("insufficient_gain")
+    stats = {}
+    if strict and changed:
+        if len(deltas) != len(pairs):
+            reasons.append("incomplete_feasible_pairs")
+        else:
+            stats["statistics"] = reliability.inference(deltas, threshold)
+            if stats["statistics"]["lower_bound"] <= threshold:
+                reasons.append("median_gain_not_established")
     accepted = bool(pairs) and not reasons
-    return {"pairs": pairs, "gains": deltas, "min_gain": threshold, "accepted": accepted,
+    return {**stats, "pairs": pairs, "gains": deltas, "min_gain": threshold, "accepted": accepted,
             "reasons": reasons, "median_gain": statistics.median(deltas) if deltas else None,
             "chosen": "candidate" if accepted else ("tuned" if reference_ok and pairs else None)}
 

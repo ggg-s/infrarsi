@@ -2,7 +2,7 @@
 import time
 
 from .. import agent, evaluation
-from ..analysis import forecast, probes
+from ..analysis import decision, forecast, probes
 from ..analysis.opportunities import decision_context
 from ..journal import write
 from . import evidence
@@ -70,16 +70,23 @@ def diagnose(executor, parent, best, history, calibration, manifest, plan, hints
         context["diagnostic_plan"] = {"choices": choices, "preferred_rate": rate,
                                       "trials_before_holdout": remaining - step,
                                       "probes_left": limit - step if choices else 0}
+        if task.get("diagnostics", {}).get("gain_driven"):
+            context["decision_policy"] = decision.build(
+                task, target, best, calibration, observations, remaining-step, parent.actions)
+            context["screening_reference"] = context["decision_policy"]["minimum_useful_gain"]
         folder = directory if step == 0 else directory / f"decision-{step}"
         proposal = decide(executor.log, f"{key}-decision-{step}", task["agent"], parent,
                           context, folder, executor.workload.deadline)
         forecast.validate(proposal, observations, context["objective"])
+        decision.screen(proposal, context)
         if context.get("source_experiment") and proposal["action"] == "config":
             raise ValueError("This experiment requires a source change or stop")
         if proposal["action"] != "probe":
             if proposal["action"] in ("scheduler", "kernel"):
                 profile = next(o for o in observations if o["id"] == proposal["source_probe"])
                 context = {**context, **profile}
+            if "decision_policy" in context:
+                write(directory / "decision-policy.json", context["decision_policy"])
             write(directory / "proposal.json", proposal)
             write(directory / "diagnosis.json", {"observations": observations, "decision": proposal,
                                                 "parent_trial": best["trial"],

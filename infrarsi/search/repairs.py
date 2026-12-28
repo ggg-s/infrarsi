@@ -1,6 +1,6 @@
 """Bounded retries from an unchanged parent. No holdout feedback enters this loop."""
 from .. import agent
-from ..analysis import forecast
+from ..analysis import forecast, decision
 from ..correctness import Violation
 from ..journal import write
 from . import candidates, diagnostics
@@ -62,6 +62,7 @@ def run(executor, base, parent, proposal, profile, context, directory, index, se
                 raise ValueError("Repair requires a root_cause")
             if "diagnostic_plan" in context:
                 forecast.validate(proposal, context["observations"], context["objective"])
+                decision.screen(proposal, context)
             if executor.log.spent + cost_for(proposal) + plan["reserved"] > plan["max_trials"]:
                 raise ValueError("Insufficient budget for repaired candidate checks")
         try:

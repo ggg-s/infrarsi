@@ -41,7 +41,10 @@ def search(executor, base, baseline, manifest, plan, hints):
                 item["forecast"] = forecast.compare(best, trial, proposal, context)
                 write(directory / "forecast.json", item["forecast"])
             history.append(item)
-            if "score" in trial and trial["score"] > best["score"]:
+            improved = "score" in trial and trial["score"] > best["score"]
+            if improved and context.get("decision_policy") and best["score"][0]:
+                improved = item["forecast"]["observed_dev_gain"] > context["screening_reference"]
+            if improved:
                 parent, best = child, trial
         except (ValueError, SyntaxError, KeyError, IndexError, TypeError, OSError) as exc:
             last_failure = str(exc)

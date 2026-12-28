@@ -61,9 +61,25 @@ class Target:
             raise ValueError("Each site must be inside a configured package")
         self.base = self.options.get("parameters", {})
         self.search = self.options.get("search", {})
+        self.modes = getattr(self.adapter, "execution_modes", {}) if self.backend == "cuda" else {}
+        if "execution-mode" in self.base:
+            if (not isinstance(self.base["execution-mode"], str)
+                    or self.base["execution-mode"] not in self.modes):
+                raise ValueError("Unsupported execution-mode for this engine/backend")
+            if {"enforce-eager", "compilation-config", "optimization-level"} & self.base.keys():
+                raise ValueError("Conflicting execution-mode settings")
         for key, values in self.search.items():
-            if key not in self.adapter.parameters or not values or key not in self.base:
+            if (key not in self.adapter.parameters or not isinstance(values, list)
+                    or not values or key not in self.base):
                 raise ValueError(f"Unsupported or uninitialized tuning dimension: {key}")
+            if key == "execution-mode":
+                if any(type(v) is not str or v not in self.modes for v in values):
+                    raise ValueError("Unknown execution-mode")
+                continue
+            if key in getattr(self.adapter, "flags", ()):
+                if any(type(v) is not bool for v in (self.base[key], *values)):
+                    raise ValueError(f"Expected boolean values for {key}")
+                continue
             if any(type(v) is not int or v < 0 for v in values):
                 raise ValueError(f"Invalid grid: {key}")
         reserved = {"host", "port", "model", "model-path", "device", "tp-size",
@@ -84,6 +100,14 @@ class Target:
     def command(self, params, port):
         args = self.adapter.launch(self.model, self.backend, len(self.devices))
         args.extend(["--host", "127.0.0.1", "--port", str(port)])
+        if "execution-mode" in params:
+            expanded = {}
+            for key, value in params.items():
+                if key == "execution-mode":
+                    expanded.update(self.modes[value])
+                else:
+                    expanded[key] = value
+            params = expanded
         for key, value in params.items():
             if value is False or value is None:
                 continue

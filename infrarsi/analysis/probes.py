@@ -8,6 +8,11 @@ def policy(task, target):
     limit = config.get("max_probes", 2)
     if mode not in ("fixed", "adaptive") or type(limit) is not int or not 0 <= limit <= 8:
         raise ValueError("Expected fixed/adaptive diagnostics and max_probes in [0, 8]")
+    if type(config.get("gain_driven", False)) is not bool:
+        raise ValueError("gain_driven must be boolean")
+    if config.get("gain_driven") and (
+            mode != "adaptive" or not limit or task["agent"].get("source_experiment")):
+        raise ValueError("Gain-driven decisions require adaptive probes and open intervention choice")
     if mode == "adaptive" and task["agent"]["mode"] == "offline":
         raise ValueError("The offline demo requires fixed diagnostics")
     return {"mode": mode, "max_probes": limit if mode == "adaptive" else 1}

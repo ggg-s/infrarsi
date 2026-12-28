@@ -29,7 +29,9 @@ def configure(proposal, current, space):
             proposal.get("edits") or not isinstance(changes, dict) or not changes):
         raise ValueError("Expected a config hypothesis, prediction and params only")
     for key, value in changes.items():
-        if type(value) is not int or value not in space.get(key, ()):
+        types = (str,) if key == "execution-mode" else (int, bool)
+        if type(value) not in types or not any(
+                type(v) is type(value) and v == value for v in space.get(key, ())):
             raise ValueError(f"Outside parameter search space: {key}")
     if {**current, **changes} == current:
         raise ValueError("Unchanged parameters")

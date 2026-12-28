@@ -1,4 +1,4 @@
-# InfraRSI v0.6.0
+# InfraRSI v0.7.0
 
 [引擎状态与算子验证](docs/native-verification.md) · [正确性验证与自主修复](docs/correctness.md) · [主动诊断与收益预测](docs/diagnostics.md) · [代码结构与扩展指南](docs/architecture.md) · [实验设计与验收矩阵](docs/framework.md) · [长期设计](design.md)
 
@@ -21,6 +21,18 @@ python3 -m unittest discover -s tests -v
 指定的输出目录下每个目标使用独立子目录。已有目标目录拒绝覆盖。省略 `--out` 时使用时间戳。若通过验收，可用 `runs/example/cpu/launch.sh` 在本机 30000 端口复现所选版本。脚本依赖本次记录的源码路径、解释器、模型和补丁文件。
 
 CPU 示例使用双词模型、真实 HTTP 流式请求和确定性规则。先搜索输出刷新间隔，再按函数耗时和输入重复率选择纯函数，添加有界缓存。该规则仅面向示例里的无副作用函数。它用于验证闭环和重建流程，性能值不能外推到 GPU 或 NPU。单元测试中的本地 HTTP 模拟器另外验证模型返回 JSON 编辑指令的通路。
+
+## 统计评测和收益驱动的选择
+
+[RTX 4090 D 实测记录](docs/experiments/qwen35-4b-stable.md)展示了 Agent 如何根据首轮数值漂移重新选择执行模式。相对强制 eager，6 对短序列留出测试的有效吞吐增益中位数为 85.25%。测试未覆盖其他模型、引擎、负载或硬件。
+
+[Qwen3.5-4B 示例](examples/qwen35-4b-stable.json)开放调参、调度和 Kernel 三条路径。每次启动测 5 个窗口，3 次独立原版启动用于估计波动。Agent 先选探针，结合请求达标率、调度状态、主机提交和设备事件提出有收益预测的方案。通过开发筛选后再用 6 对交替启动的独立留出测量验证。每对都要超过 3%，另报告配对增益中位数的单侧下界。详见[统计方法、归因限制与配置说明](docs/reliability.md)。
+
+```sh
+python3 -m infrarsi plan examples/qwen35-4b-stable.json
+python3 -m infrarsi optimize examples/qwen35-4b-stable.json --out runs/stable
+python3 -m infrarsi verify runs/stable/vllm-cuda
+```
 
 ## 实验控制
 

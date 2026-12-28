@@ -62,6 +62,7 @@ def join_file(path, sources, host, kernels, unmatched):
                 flow_ops[key] = op if flow_ops.get(key, op) == op else None
 
     # Device timestamps are asynchronous. Only query host intervals at a linked launch.
+    submissions = {}
     queries = defaultdict(list)
     device.extend(other[point] for point in ends if point in other)
     for name, dur, corr, ext, endpoint in device:
@@ -75,6 +76,8 @@ def join_file(path, sources, host, kernels, unmatched):
             point, via = op[:2], "external_id"
         else:
             point, via = (None, 0), "unlinked"
+        if via in ("correlation", "flow"):
+            submissions[endpoint] = point[1]
         queries[point[0]].append((point[1], name, dur, via, op[2:] if op else ("", "")))
     for tid, points in queries.items():
         spans = sorted(frames[tid], key=lambda x: (x[0], -x[1]))
@@ -94,4 +97,4 @@ def join_file(path, sources, host, kernels, unmatched):
                 row[2][op] += 1
             if active:
                 row[3][tuple(frame[2] for frame in active[-5:])] += dur
-    return activity(device)
+    return activity(device, submissions)

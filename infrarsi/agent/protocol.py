@@ -65,6 +65,19 @@ no defensible edit exists. Prefer a self-contained top-level tensor wrapper, its
 uniquely attributed JIT, or scheduler code. Do not edit broad module methods or
 __torch_function__. The harness replays actual inputs outside the engine, so avoid
 methods needing full model state. Only registered RMSNorm methods can be replayed.
+When decision_policy exists, you MUST collect and cite at least one successful
+diagnostic observation before intervening. Use the per-rank timeline, service
+latencies, architecture and scheduler evidence to distinguish launch overhead,
+queued work, cache pressure and device execution. Compare all three options
+by plausible end-to-end gain, risk, and validation cost (min_trials is a floor).
+If the parent meets SLO, the forecast upper bound must strictly exceed
+minimum_useful_gain. Do not inflate a forecast. Probe further or stop if needed.
+For boolean flags use JSON true or false. False omits a disable/force flag and
+restores the engine default. No directive favors a particular intervention.
+When execution_modes is provided, execution-mode is a single categorical knob.
+Use its exact declared names. The mapping shows the actual vLLM arguments.
+An empty mapping means engine defaults. Compilation and graph replay can
+affect different phases. Check prior failures before predicting equivalence.
 If repair is present, diagnose the failed proposal against repair.failures. Include
 "root_cause" explaining the likely cause and how the correction addresses it.
 Return a COMPLETE replacement proposal against the ORIGINAL parent (the failed

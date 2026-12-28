@@ -91,6 +91,14 @@ def main():
                 print("Selected configuration:", result.get("selected_params"))
                 if "verdict" in result:
                     print("Holdout:", result["verdict"]["chosen"])
+                    verdict = result["verdict"]
+                    if verdict.get("statistics"):
+                        stats = verdict["statistics"]
+                        print(f"{stats['pairs']} pairs, median gain {stats['median']:+.2%}, "
+                              f"one-sided lower bound {stats['lower_bound']:+.2%} "
+                              f"({stats['coverage']:.2%} coverage), sign p={stats['sign_p']:.5g}")
+                    if verdict["reasons"]:
+                        print("Holdout decision:", ", ".join(verdict["reasons"]))
                 if "selected_params" not in result:
                     failures += 1
         except Exception as exc:

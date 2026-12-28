@@ -1,0 +1,953 @@
+{
+  "model": "Qwen3.5-4B",
+  "engine": "vLLM 0.19.1",
+  "gpu": "NVIDIA GeForce RTX 4090 D",
+  "concurrency": 4,
+  "windows_per_process": 5,
+  "requests_per_window": 8,
+  "min_gain": 0.03,
+  "main": {
+    "calibration": {
+      "valid": true,
+      "failed_trials": [],
+      "objective": "goodput_rps",
+      "values": [
+        6.171920342413175,
+        6.158839357179277,
+        6.251494307258833
+      ],
+      "relative_range": 0.015012337317906558,
+      "processes": {
+        "median": 6.171920342413175,
+        "mad": 0.013080985233898446,
+        "min": 6.158839357179277,
+        "max": 6.251494307258833
+      }
+    },
+    "accepted": false,
+    "reasons": [
+      "unchanged"
+    ],
+    "holdout_gains": [],
+    "statistics": null,
+    "trials": [
+      {
+        "trial": 1,
+        "label": "precheck",
+        "split": "holdout"
+      },
+      {
+        "trial": 2,
+        "label": "control",
+        "split": "dev",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.12887369499564,
+          6.1732830680059205,
+          6.171920342413175,
+          6.1760182206751475,
+          6.160765973471476
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.171920342413175,
+          "p99_ttft_ms": 137.131309020333,
+          "p99_tpot_ms": 31.99076763650572
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 3,
+        "label": "control",
+        "split": "dev",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.236615249078984,
+          6.025931808061591,
+          6.127757997122443,
+          6.158839357179277,
+          6.272081465416807
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.158839357179277,
+          "p99_ttft_ms": 136.7070060223341,
+          "p99_tpot_ms": 31.820436362812128
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 4,
+        "label": "control",
+        "split": "dev",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.238066359603185,
+          6.2559251039502675,
+          6.231042447520115,
+          6.253672034207308,
+          6.251494307258833
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.251494307258833,
+          "p99_ttft_ms": 135.41937997797504,
+          "p99_tpot_ms": 29.860374790395756
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 5,
+        "label": "observe",
+        "split": "dev",
+        "probe": "timeline",
+        "timeline": [
+          {
+            "span_ms": 1936.01537,
+            "events": 26060,
+            "covered_ms": 483.73605,
+            "gaps": 26059,
+            "before_submit_ms": 1324.63917,
+            "after_submit_ms": 127.64016,
+            "unknown_gap_ms": 0.0
+          }
+        ],
+        "summed_device_ms": 483.73621
+      },
+      {
+        "trial": 6,
+        "label": "observe",
+        "split": "dev",
+        "probe": "scheduler",
+        "scheduler_state": {
+          "vllm": {
+            "calls": 45,
+            "active": 43,
+            "peaks": {
+              "scheduled": 4,
+              "tokens": 63,
+              "preemptions": 0,
+              "running": 4,
+              "waiting": 0,
+              "live_blocks": 16,
+              "free_blocks": 625
+            }
+          },
+          "vllm_free": {
+            "calls": 8,
+            "active": 8,
+            "peaks": {
+              "scheduled": 1,
+              "released_blocks": 4
+            }
+          }
+        },
+        "scheduler_host": [
+          {
+            "calls": 45,
+            "host_ms": 6.846410999999998,
+            "peak_counts": {
+              "waiting": 3,
+              "running": 4
+            },
+            "site": "vllm/v1/core/sched/scheduler.py:Scheduler.schedule"
+          }
+        ]
+      },
+      {
+        "trial": 7,
+        "label": "candidate",
+        "split": "dev",
+        "changes": {
+          "enforce-eager": false
+        },
+        "verified": false,
+        "failure": {
+          "stage": "logprobs",
+          "token": 0,
+          "abs_error": 0.12357807159423828,
+          "overlap": 1.0
+        }
+      },
+      {
+        "trial": 8,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.013038254388974,
+          6.044648522761884,
+          5.860978843352571,
+          5.7274877248818585,
+          5.816237126486304
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 5.860978843352571,
+          "p99_ttft_ms": 144.8803039966151,
+          "p99_tpot_ms": 31.721829823006622
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 9,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.08767758932255,
+          5.969392268019686,
+          5.908635525152041,
+          5.944606813074414,
+          5.950944742396749
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 5.950944742396749,
+          "p99_ttft_ms": 140.74071100912988,
+          "p99_tpot_ms": 31.03377994787144
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 10,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          5.89803514872117,
+          5.805268119699422,
+          6.085169617486432,
+          6.27744446244418,
+          5.932748718815922
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 5.932748718815922,
+          "p99_ttft_ms": 141.29491499625146,
+          "p99_tpot_ms": 31.718431788153556
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 11,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.002265603322968,
+          6.191011831304239,
+          6.022336788413007,
+          6.23975201642705,
+          6.215574979615962
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.191011831304239,
+          "p99_ttft_ms": 136.21501199668273,
+          "p99_tpot_ms": 31.734236209702335
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 12,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.128033631833495,
+          6.0606178373589765,
+          5.944870749305909,
+          5.873625058297209,
+          5.9550366638792305
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 5.9550366638792305,
+          "p99_ttft_ms": 140.45284100575373,
+          "p99_tpot_ms": 31.335011272775855
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 13,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.326278800097671,
+          6.342454046826972,
+          6.3775048924049385,
+          6.402390893371575,
+          6.399164238352091
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.3775048924049385,
+          "p99_ttft_ms": 133.01721098832786,
+          "p99_tpot_ms": 29.466273581707163
+        },
+        "passed_windows": 5
+      }
+    ],
+    "search": {
+      "max-num-seqs": [
+        4,
+        16
+      ],
+      "max-num-batched-tokens": [
+        512,
+        1024,
+        4096
+      ],
+      "enforce-eager": [
+        false
+      ]
+    },
+    "proposal": {
+      "action": "config",
+      "confidence": "medium",
+      "expected_gain": [
+        0.05,
+        0.3
+      ],
+      "params": {
+        "enforce-eager": false
+      }
+    },
+    "reference": {
+      "goodput_rps": 5.95299070313799,
+      "p99_ttft_ms": 140.5967760074418,
+      "p99_tpot_ms": 31.526721530464705,
+      "passed_windows": 30,
+      "max_logprob_error": 0,
+      "min_overlap": 1
+    }
+  },
+  "extended": {
+    "calibration": {
+      "valid": true,
+      "failed_trials": [],
+      "objective": "goodput_rps",
+      "values": [
+        6.20721688363806,
+        5.861921446682314,
+        6.240231186125896
+      ],
+      "relative_range": 0.060946757062861595,
+      "processes": {
+        "median": 6.20721688363806,
+        "mad": 0.03301430248783532,
+        "min": 5.861921446682314,
+        "max": 6.240231186125896
+      }
+    },
+    "accepted": true,
+    "reasons": [],
+    "holdout_gains": [
+      0.9374526808693266,
+      0.8694611408418249,
+      1.0067180934347921,
+      0.8355576582784446,
+      0.8055440873611754,
+      0.825594931903617
+    ],
+    "statistics": {
+      "median": 0.8525093995601347,
+      "mad": 0.0369398899277385,
+      "min": 0.8055440873611754,
+      "max": 1.0067180934347921,
+      "pairs": 6,
+      "above_threshold": 6,
+      "sign_p": 0.015625,
+      "lower_bound": 0.8055440873611754,
+      "coverage": 0.984375,
+      "ab_median": 0.9374526808693266,
+      "ba_median": 0.8355576582784446
+    },
+    "trials": [
+      {
+        "trial": 1,
+        "label": "precheck",
+        "split": "holdout"
+      },
+      {
+        "trial": 2,
+        "label": "control",
+        "split": "dev",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.142565978549822,
+          6.214433616680893,
+          6.1436310156608265,
+          6.20721688363806,
+          6.235850518907696
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.20721688363806,
+          "p99_ttft_ms": 136.35665702167898,
+          "p99_tpot_ms": 29.961330157484074
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 3,
+        "label": "control",
+        "split": "dev",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          5.590837697567665,
+          5.598744174716828,
+          5.928180408503511,
+          5.980854322384984,
+          5.861921446682314
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 5.861921446682314,
+          "p99_ttft_ms": 146.07073197839782,
+          "p99_tpot_ms": 33.367792091501705
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 4,
+        "label": "control",
+        "split": "dev",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.130514791674132,
+          6.216530612088647,
+          6.248086601398192,
+          6.243216301509737,
+          6.240231186125896
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.240231186125896,
+          "p99_ttft_ms": 136.86844299081713,
+          "p99_tpot_ms": 30.52587199980687
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 5,
+        "label": "observe",
+        "split": "dev",
+        "probe": "timeline",
+        "timeline": [
+          {
+            "span_ms": 1947.78868,
+            "events": 26058,
+            "covered_ms": 483.49309,
+            "gaps": 26057,
+            "before_submit_ms": 1333.56909,
+            "after_submit_ms": 130.7265,
+            "unknown_gap_ms": 0.0
+          }
+        ],
+        "summed_device_ms": 483.49327
+      },
+      {
+        "trial": 6,
+        "label": "observe",
+        "split": "dev",
+        "probe": "scheduler",
+        "scheduler_state": {
+          "vllm": {
+            "calls": 45,
+            "active": 43,
+            "peaks": {
+              "scheduled": 4,
+              "tokens": 56,
+              "preemptions": 0,
+              "running": 4,
+              "waiting": 0,
+              "live_blocks": 16,
+              "free_blocks": 625
+            }
+          },
+          "vllm_free": {
+            "calls": 8,
+            "active": 8,
+            "peaks": {
+              "scheduled": 1,
+              "released_blocks": 4
+            }
+          }
+        },
+        "scheduler_host": [
+          {
+            "calls": 45,
+            "host_ms": 6.667802999999999,
+            "peak_counts": {
+              "waiting": 3,
+              "running": 4
+            },
+            "site": "vllm/v1/core/sched/scheduler.py:Scheduler.schedule"
+          }
+        ]
+      },
+      {
+        "trial": 7,
+        "label": "candidate",
+        "split": "dev",
+        "changes": {
+          "execution-mode": "decode-graph-only"
+        },
+        "verified": true,
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.521255883966592,
+          11.044602189538837,
+          11.164905237043284,
+          11.534074364862844,
+          11.582179253874456
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.521255883966592,
+          "p99_ttft_ms": 126.96161802159622,
+          "p99_tpot_ms": 15.70074105218641
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 8,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.010794384392967,
+          5.964828106158517,
+          6.081171241125984,
+          6.1028399694037185,
+          6.175782600077551
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.081171241125984,
+          "p99_ttft_ms": 140.88188100140542,
+          "p99_tpot_ms": 30.77156763021393
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 9,
+        "label": "challenger",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.709587698575845,
+          11.774469411277234,
+          11.781981523944989,
+          11.817038104603014,
+          11.837589328099067
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.781981523944989,
+          "p99_ttft_ms": 121.23277195496485,
+          "p99_tpot_ms": 15.420442474638357
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 10,
+        "label": "challenger",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.72021681800096,
+          11.734183976260601,
+          11.870974514581071,
+          11.820962974247237,
+          11.797740527530845
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.797740527530845,
+          "p99_ttft_ms": 120.87934004375711,
+          "p99_tpot_ms": 15.481831631500667
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 11,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.310770665293573,
+          6.0601611159859115,
+          6.164364584451303,
+          6.389700630767834,
+          6.342383193138084
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.310770665293573,
+          "p99_ttft_ms": 133.34353698883206,
+          "p99_tpot_ms": 31.026107544841413
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 12,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          5.7605644638899305,
+          5.695051556362953,
+          5.682891122134216,
+          5.7693741172923145,
+          5.713490690112842
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 5.713490690112842,
+          "p99_ttft_ms": 146.20110800024122,
+          "p99_tpot_ms": 33.2514426342889
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 13,
+        "label": "challenger",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.465365144520677,
+          11.42493846124174,
+          11.478587685752096,
+          11.510857236030517,
+          11.397823438742337
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.465365144520677,
+          "p99_ttft_ms": 127.20555602572858,
+          "p99_tpot_ms": 15.825842632789557
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 14,
+        "label": "challenger",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.698661091287478,
+          11.737637853970817,
+          11.758796706955803,
+          11.796325933374696,
+          11.361803949861159
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.737637853970817,
+          "p99_ttft_ms": 122.02953000087291,
+          "p99_tpot_ms": 18.32851145247167
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 15,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.397783976657404,
+          6.335876524716249,
+          6.245564458821909,
+          6.411513118319112,
+          6.394589568479945
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.394589568479945,
+          "p99_ttft_ms": 132.5785469962284,
+          "p99_tpot_ms": 30.772233270743694
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 16,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.322253388628004,
+          6.3253488951110155,
+          6.364563232071961,
+          6.362563430171837,
+          6.387204038836389
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.362563430171837,
+          "p99_ttft_ms": 134.24317602766678,
+          "p99_tpot_ms": 29.230224786595883
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 17,
+        "label": "challenger",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.487888781807198,
+          11.437375168153903,
+          11.486079571193653,
+          11.542286413392334,
+          11.517998634159275
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.487888781807198,
+          "p99_ttft_ms": 126.53069803491235,
+          "p99_tpot_ms": 15.778297788193939
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 18,
+        "label": "challenger",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          11.491614607061281,
+          11.502379718545418,
+          11.568650615974125,
+          11.555169802682485,
+          11.695120089845238
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 11.555169802682485,
+          "p99_ttft_ms": 125.44743402395397,
+          "p99_tpot_ms": 15.690894000918457
+        },
+        "passed_windows": 5
+      },
+      {
+        "trial": 19,
+        "label": "reference",
+        "split": "holdout",
+        "verification": {
+          "max_logprob_error": 0,
+          "min_overlap": 1,
+          "passed": true
+        },
+        "windows_rps": [
+          6.309013855212304,
+          6.3142734979833515,
+          6.329536525736009,
+          6.3659541593302,
+          6.359309212344915
+        ],
+        "summary": {
+          "passed": true,
+          "goodput_rps": 6.329536525736009,
+          "p99_ttft_ms": 134.06174798728898,
+          "p99_tpot_ms": 29.387925947575194
+        },
+        "passed_windows": 5
+      }
+    ],
+    "search": {
+      "max-num-seqs": [
+        4,
+        16
+      ],
+      "max-num-batched-tokens": [
+        512,
+        1024,
+        4096
+      ],
+      "execution-mode": [
+        "auto",
+        "compile-only",
+        "full-graph-only",
+        "decode-graph-only"
+      ]
+    },
+    "proposal": {
+      "action": "config",
+      "confidence": "medium",
+      "expected_gain": [
+        0.08,
+        0.3
+      ],
+      "params": {
+        "execution-mode": "decode-graph-only"
+      }
+    },
+    "reference": {
+      "goodput_rps": 6.320153595514791,
+      "p99_ttft_ms": 134.15246200747788,
+      "p99_tpot_ms": 30.77190045047881,
+      "passed_windows": 30,
+      "max_logprob_error": 0,
+      "min_overlap": 1
+    },
+    "challenger": {
+      "goodput_rps": 11.646403828326651,
+      "p99_ttft_ms": 123.73848201241344,
+      "p99_tpot_ms": 15.734595894556197,
+      "passed_windows": 30,
+      "max_logprob_error": 0,
+      "min_overlap": 1
+    }
+  },
+  "post_check": {
+    "reference": {
+      "device_windows": [
+        {
+          "pid": 0,
+          "events": 26058,
+          "span_ms": 1947.78868,
+          "gaps": 26057,
+          "linked_gap_ms": 1464.2956,
+          "before_submit_ms": 1333.56909,
+          "after_submit_ms": 130.7265,
+          "unknown_gap_ms": 0.0,
+          "covered_ms": 483.49309,
+          "uncovered_fraction": 0.751773,
+          "largest_gap_ms": 4.86421,
+          "file_index": 1
+        }
+      ],
+      "summed_device_ms": 483.49327,
+      "host_launch_calls": {
+        "cuLaunchKernelEx": 4577,
+        "cudaLaunchKernel": 12852,
+        "cuLaunchKernel": 8629
+      }
+    },
+    "candidate": {
+      "device_windows": [
+        {
+          "pid": 0,
+          "events": 27404,
+          "span_ms": 785.359,
+          "gaps": 25442,
+          "linked_gap_ms": 302.00475,
+          "before_submit_ms": 269.26841,
+          "after_submit_ms": 32.73634,
+          "unknown_gap_ms": 0.0,
+          "covered_ms": 483.35424,
+          "uncovered_fraction": 0.384544,
+          "largest_gap_ms": 1.93076,
+          "file_index": 1
+        }
+      ],
+      "summed_device_ms": 483.4958,
+      "host_launch_calls": {
+        "cuLaunchKernelEx": 1537,
+        "cudaLaunchKernel": 3786,
+        "cuLaunchKernel": 1023,
+        "cudaGraphLaunch": 38
+      }
+    }
+  }
+}

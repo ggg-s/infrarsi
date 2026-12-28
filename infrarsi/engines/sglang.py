@@ -2,7 +2,8 @@
 gauges = {"sglang:num_running_reqs": "running", "sglang:num_queue_reqs": "waiting",
           "sglang:token_usage": "token_usage", "sglang:cache_hit_rate": "cache_hit_rate"}
 metrics_options = {"enable-metrics": True}
-parameters = {"max-running-requests", "chunked-prefill-size", "max-prefill-tokens"}
+flags = {"disable-decode-cuda-graph", "disable-prefill-cuda-graph", "disable-cuda-graph"}
+parameters = flags | {"max-running-requests", "chunked-prefill-size", "max-prefill-tokens"}
 scheduler = "sglang/srt/managers/scheduler.py:Scheduler._get_new_batch_prefill_raw"
 backends = ("cuda", "ascend")
 

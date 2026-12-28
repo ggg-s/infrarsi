@@ -12,6 +12,9 @@ def build(task, target, manifest, best, profile, history, calibration, hints):
                      "mapped_device_fraction", "unmatched_frames", "semantics")
     return {
         "source_experiment": bool(task["agent"].get("source_experiment", False)),
+        "execution_modes": ({name: target.modes[name] for name in
+                             [target.base["execution-mode"], *target.search["execution-mode"]]}
+                            if "execution-mode" in target.search else {}),
         "engine": target.engine,
         "backend": target.backend,
         "model": target.model,

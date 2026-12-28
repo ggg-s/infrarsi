@@ -2,10 +2,12 @@
 import json
 from pathlib import Path
 
+from .engines.vllm import execution_modes
 from .journal import digest
 
 
 MECHANISMS = {
+    "execution_mode": ("execution-mode", "enforce-eager", "cuda-graph"),
     "recurrent_attention": ("recurrent", "gated_delta", "gdn_", "mamba"),
     "matrix_multiplication": ("gemm", "linear.py", "matmul", "marlin"),
     "kv_cache": ("kv_cache", "radix_cache", "block_pool"),
@@ -43,7 +45,37 @@ def collect(root):
             continue
         for entry in report["experience"]:
             entries[digest(entry)] = entry
+        # A failed verification followed by abstention has no scored result.
+        # Preserve only a categorical hint from development, never sealed data.
+        for entry in execution_failures(path.parent, report):
+            entries[digest(entry)] = entry
     return {"version": 1, "entries": list(entries.values())}
+
+
+def execution_failures(directory, report):
+    candidates = list(directory.glob("*-candidate/result.json"))
+    if not candidates or not all((directory / f).is_file() for f in ("manifest.json", "task.json")):
+        return
+    manifest = json.loads((directory / "manifest.json").read_text())
+    if manifest["engine"] != "vllm" or manifest["backend"] != "cuda":
+        return
+    task = json.loads((directory / "task.json").read_text())
+    for path in candidates:
+        trial = json.loads(path.read_text())
+        failure = trial.get("verification", {}).get("failure", {})
+        params = trial["params"]
+        if trial["split"] != "dev" or failure.get("stage") != "logprobs":
+            continue
+        if trial["variant"] != digest([params, digest("")]):
+            continue
+        mode = params.get("execution-mode")
+        if mode is None and params.get("enforce-eager") is False and "compilation-config" not in params:
+            mode = "auto"
+        if isinstance(mode, str) and mode in execution_modes:
+            yield {"scope": scope(manifest, task), "action": "config", "outcome": "invalid",
+                   "mechanism": "execution_mode", "local_speedup_observed": False,
+                   "source": report["identity"][:16], "trial": trial["trial"],
+                   "failed_mode": mode, "stage": "logprobs", "first_token": failure.get("token") == 0}
 
 
 def record(scope_info, history, verdict, winner, run_id):
@@ -95,4 +127,8 @@ def retrieve(entries, current):
                       "mechanism": row.get("mechanism") if row.get("mechanism") in MECHANISMS else "other",
                       "context": "matching" if same else "transfer_probe_only",
                       "local_speedup_observed": bool(row["local_speedup_observed"])})
+        if same and row["outcome"] == "invalid" and row.get("stage") == "logprobs":
+            if isinstance(row.get("failed_mode"), str) and row["failed_mode"] in execution_modes:
+                hints[-1].update(failed_mode=row["failed_mode"], stage="logprobs",
+                                 first_token=bool(row.get("first_token")))
     return sorted(hints, key=lambda h: h["context"])[:8]

@@ -2,6 +2,7 @@
 import math
 
 from . import benchmark
+from .benchmark import reliability
 from .analysis.probes import policy
 from .correctness.policy import settings
 
@@ -90,6 +91,7 @@ def plan(task, target, optimize):
     code_rounds = (max_trials - extra - configs - reserved) // cost if cap else 0
     return {"target": target.name, "controls": controls, "holdout_precheck": precheck,
             "correctness": correctness,
+            "statistics": reliability.settings(task, optimize),
             "grid_size": space, "diagnostics": diagnostics,
             "configurations": configs, "requested_rounds": rounds, "reserved": reserved,
             "budgeted_code_rounds": min(rounds, code_rounds),

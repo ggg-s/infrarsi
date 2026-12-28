@@ -4,7 +4,18 @@ import json
 gauges = {"vllm:num_requests_running": "running", "vllm:num_requests_waiting": "waiting",
           "vllm:kv_cache_usage_perc": "kv_usage", "vllm:gpu_cache_usage_perc": "kv_usage"}
 metrics_options = {}
-parameters = {"max-num-seqs", "max-num-batched-tokens", "long-prefill-token-threshold"}
+flags = {"enforce-eager"}
+# A single declared choice avoids contradictory CLI flags. These are vLLM
+# compilation modes, not arbitrary JSON from the coding agent.
+execution_modes = {
+    "eager": {"enforce-eager": True},
+    "auto": {},
+    "decode-graph-only": {"compilation-config": '{"mode":"NONE","cudagraph_mode":"FULL_DECODE_ONLY"}'},
+    "full-graph-only": {"compilation-config": '{"mode":"NONE","cudagraph_mode":"FULL"}'},
+    "compile-only": {"compilation-config": '{"mode":"VLLM_COMPILE","cudagraph_mode":"NONE"}'},
+}
+parameters = flags | {"max-num-seqs", "max-num-batched-tokens", "long-prefill-token-threshold",
+                      "execution-mode"}
 scheduler = "vllm/v1/core/sched/scheduler.py:Scheduler.schedule"
 backends = ("cuda", "ascend")
 

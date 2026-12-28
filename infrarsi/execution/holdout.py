@@ -35,4 +35,4 @@ def verify(executor, base, tuned, selected):
         for label, variant in (order if index % 2 == 0 else reversed(order)):
             pair[label] = executor.run(variant, label, split="holdout")
         pairs.append(pair)
-    return evaluation.verdict(pairs, True, threshold)
+    return evaluation.verdict(pairs, True, threshold, bool(task.get('statistics')))

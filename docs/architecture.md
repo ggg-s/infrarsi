@@ -39,6 +39,8 @@ CLI → planning → controller
 | 更换编程模型 | [agent](../infrarsi/agent/) | protocol 管理提案格式，providers 管理调用方式，搜索器只消费结构化提案 |
 | 增加调参策略或候选类型 | [search](../infrarsi/search/) 与 [patches.py](../infrarsi/patches.py) | baseline 选原版配置，optimizer 决定保留哪个父版本，candidates 落地并复查命中 |
 | 修改晋升规则 | [evaluation.py](../infrarsi/evaluation.py) | holdout 只组织干净重建和执行顺序，audit 使用同一判定规则 |
+| 调整窗口与配对统计 | [benchmark/reliability.py](../infrarsi/benchmark/reliability.py) | 进程内窗口聚合与进程间符号检验分别计算，在线和离线调用相同规则 |
+| 调整归因和收益筛选 | [analysis/decision.py](../infrarsi/analysis/decision.py) 与 [traces/windows.py](../infrarsi/traces/windows.py) | 区分各进程的事件覆盖、提交前后空档、调度观测与计分窗口，核对预算和收益条件 |
 | 增加跨任务经验 | [experience.py](../infrarsi/experience.py) | 按适用条件筛选，传递可验证的方向，避免携带补丁和留出数据 |
 
 ## 候选版本与恢复

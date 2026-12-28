@@ -14,8 +14,9 @@ def propose(settings, root, evidence, directory=None):
         sites = {action: list(dict.fromkeys(site for observation in evidence["observations"]
                          for site in observation.get("eligible", {}).get(action, [])))
                  for action in ("scheduler", "kernel")}
+    limit = 16000 if evidence.get("source_experiment") or evidence.get("decision_policy") else 6000
     context = {**evidence, "eligible": sites, "sources": {
-        site: source_context(root, site, 16000 if evidence.get("source_experiment") else 6000) for group in sites.values() for site in group
+        site: source_context(root, site, limit) for group in sites.values() for site in group
     }}
     if mode == "codex":
         return codex(settings, root, context)
